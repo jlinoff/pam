@@ -19,7 +19,6 @@ jobs:
       - name: required-packages
         run: |
           sudo apt-get update
-          sudo apt-get upgrade -y
           sudo apt-get install -y apt-utils
           sudo apt-get install -y tzdata
           sudo apt-get install -y software-properties-common
@@ -38,7 +37,8 @@ jobs:
           sudo apt-get install -y lsof
           sudo apt-get install -y ripgrep
           sudo apt-get install -y jq
-          sudo pip install pipenv
+          sudo apt-get install -y pipx
+          pipx install pipenv
           pip --version
           pipenv --version
       - name: google-chrome
@@ -67,14 +67,14 @@ jobs:
           sudo chmod a+x /usr/bin/chromedriver
           /usr/bin/chromedriver --version
           rm -f /tmp/chromedriver
-          ls -l /usr/bin/chromedriver
-          sum /usr/bin/chromedriver
+          ls -l /usr/bin/chromedriver || true
+          sum /usr/bin/chromedriver || true
           /usr/bin/chromedriver --version
           rm -f /tmp/x.zip
           which chromedriver
           chromedriver --version
       - name: checkout-pam
-        uses: actions/checkout@v2
+        uses: actions/checkout@v7
         with:
           repository: jlinoff/pam
           path: './pam'

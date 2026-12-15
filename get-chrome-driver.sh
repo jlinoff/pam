@@ -11,42 +11,39 @@ echo "OS: ${OS}"
 CVER="unknown"
 VERSION="0.0.0.0"
 MAJOR="0"
-MINOR="0"
 if [[ "$OS" == "Darwin" ]] ; then
     CVER=$(/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome --version)
     VERSION=$(echo "$CVER" | awk '{print $NF}')
     MAJOR=$(echo "${VERSION}" | tr '.' ' ' | awk '{print $1}')
-    MINOR=$(echo "${VERSION}" | tr '.' ' ' | awk '{print $2}')
     URL=$(wget https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json \
                -O - -o /dev/null | \
               jq . | \
               rg "https://.*chromedriver-mac-x64" | \
               tr '"' '\n' | \
-              grep "$MAJOR.$MINOR" | \
+              grep "/$MAJOR\." | \
               tail -1)
 elif [[ "$OS" == "Linux" ]] ; then
     CVER=$(google-chrome --version)
     VERSION=$(echo "$CVER" | awk '{print $NF}')
     MAJOR=$(echo "${VERSION}" | tr '.' ' ' | awk '{print $1}')
-    MINOR=$(echo "${VERSION}" | tr '.' ' ' | awk '{print $2}')
     URL=$(wget https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json \
                -O - -o /dev/null | \
               jq . | \
               rg "https://.*chromedriver-linux64" | \
               tr '"' '\n' | \
-              grep "$MAJOR.$MINOR" | \
+              grep "/$MAJOR\." | \
               tail -1)
 fi
 echo "CHROME VERSION: ${CVER}"
-if [[ "$OS" == "unknown" ]] ; then
+if [[ -z "$URL" ]] ; then
     echo "ERROR: Cannot find chrome version!"
     exit 1
 fi
 echo "URL: $URL"
 wget "$URL" -O /tmp/x.zip
 unzip -l /tmp/x.zip
-ls -l /usr/local/bin/chromedriver
-sum /usr/local/bin/chromedriver
+ls -l /usr/local/bin/chromedriver || true
+sum /usr/local/bin/chromedriver || true
 rm -f /tmp/chromedriver
 unzip -p /tmp/x.zip '*/chromedriver' > /tmp/chromedriver
 sudo cp /tmp/chromedriver /usr/local/bin/chromedriver

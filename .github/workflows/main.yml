@@ -50,29 +50,22 @@ jobs:
           google-chrome --version
       - name: chromedriver
         run: |
-          CVER=$(google-chrome --version)
-          VERSION=$(echo "$CVER" | awk '{print $NF}')
-          echo "VERSION=$VERSION"
-          MAJOR=$(echo "$VERSION" | tr '.' ' ' | awk '{print $1}')
-          MINOR=$(echo "$VERSION" | tr '.' ' ' | awk '{print $2}')
-          URL=$(wget https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json -O - -o /dev/null | jq . | rg "https://.*chromedriver-linux64" | tr '"' '\n' | grep "$MAJOR.$MINOR" | tail -1)
-          echo "URL: $URL"
-          wget "$URL" -O /tmp/x.zip
-          unzip -l /tmp/x.zip
-          ls -l /usr/bin/chromedriver
-          sum /usr/bin/chromedriver
-          rm -f /tmp/chromedriver
+          VERSION=$(google-chrome --version | awk '{print $NF}')
+          MAJOR=${VERSION%%.*}
+          echo "Chrome: $VERSION (major $MAJOR)"
+          DRIVER_VERSION=$(curl -fsSL "https://googlechromelabs.github.io/chrome-for-testing/LATEST_RELEASE_$MAJOR")
+          echo "ChromeDriver: $DRIVER_VERSION"
+          URL="https://storage.googleapis.com/chrome-for-testing-public/$DRIVER_VERSION/linux64/chromedriver-linux64.zip"
+          wget -q "$URL" -O /tmp/x.zip
           unzip -p /tmp/x.zip '*/chromedriver' > /tmp/chromedriver
-          sudo cp /tmp/chromedriver /usr/bin/chromedriver
-          sudo chmod a+x /usr/bin/chromedriver
-          /usr/bin/chromedriver --version
-          rm -f /tmp/chromedriver
-          ls -l /usr/bin/chromedriver || true
-          sum /usr/bin/chromedriver || true
-          /usr/bin/chromedriver --version
-          rm -f /tmp/x.zip
+          sudo install -m 755 /tmp/chromedriver /usr/bin/chromedriver
+          rm -f /tmp/chromedriver /tmp/x.zip
           which chromedriver
-          chromedriver --version
+          DRIVER_OUT=$(chromedriver --version)
+          echo "$DRIVER_OUT"
+          # Fail here, not in the tests, if the versions ever drift apart again
+          grep -q " $MAJOR\." <<< "$DRIVER_OUT" \
+            || { echo "ERROR: chromedriver does not match Chrome $MAJOR"; exit 1; }
       - name: checkout-pam
         uses: actions/checkout@v7
         with:

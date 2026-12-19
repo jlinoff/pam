@@ -724,6 +724,64 @@ def test_load_save_round_trip_is_exact():
     driver.quit()
 
 
+def test_unchanged_edit_keeps_names_and_unknown_keys():
+    '''
+    E2E: opening Edit and saving without changes must not alter the record's
+    fields, and keys this version does not manage must survive load and edit.
+
+    Regression tests for two v2.5.3 bugs: unknown record and field keys (for
+    example a "format" key written by a newer version) were dropped on save,
+    and the Edit dialogue renamed fields whose name was a substring of an
+    earlier one ("note" after "notes" became "note1") or a duplicate (a second
+    "url" became "url1").
+    '''
+    vault = {'meta': {}, 'prefs': {'futurePref': {'a': 1}}, 'records': [
+        {'title': 'Keys', 'active': True, 'created': '2026-01-01T00:00:00.000Z',
+         'color': 'red',
+         'fields': [
+             {'name': 'notes', 'type': 'textarea', 'value': 'a', 'format': 'markdown'},
+             {'name': 'note', 'type': 'textarea', 'value': 'b'},
+             {'name': 'url', 'type': 'url', 'value': 'https://a.example'},
+             {'name': 'url', 'type': 'url', 'value': 'https://b.example'},
+         ]}]}
+    expected_fields = vault['records'][0]['fields']
+    driver = get_driver()
+    driver.get(URL)
+    time.sleep(1)
+
+    saved = _load_then_save(driver, vault)[0]
+    assert saved['color'] == 'red', 'unknown record key dropped on save'
+    assert saved['fields'] == expected_fields, f'fields changed on save: {saved["fields"]}'
+
+    record = driver.find_elements(By.CLASS_NAME, 'accordion-button')[0]
+    scroll_and_click(driver, record)
+    time.sleep(0.5)
+    edit_button = next(b for b in driver.find_elements(
+        By.CSS_SELECTOR, 'button[title="edit this record"]') if b.is_displayed())
+    scroll_and_click(driver, edit_button)
+    time.sleep(1)
+    dlg = driver.find_element(By.ID, 'editRecordDlg')
+    scroll_and_click(driver, dlg.find_element(By.CLASS_NAME, 'x-fld-record-save'))
+    time.sleep(1)
+
+    out = driver.execute_async_script('''
+        const done = arguments[arguments.length - 1];
+        (async () => {
+            const save = await import('./js/save.js');
+            const contents = {prefs: {}, records: []};
+            save.convertInternalDataToJSON(contents, 'now');
+            done(JSON.stringify(contents));
+        })();
+    ''')
+    contents = json.loads(out)
+    edited = contents['records'][0]
+    assert edited['color'] == 'red', 'unknown record key dropped by Edit'
+    assert edited['fields'] == expected_fields, f'fields changed by Edit: {edited["fields"]}'
+    assert contents['prefs']['futurePref'] == {'a': 1}, 'unknown preference dropped'
+
+    driver.quit()
+
+
 # Facebook's password in www/examples/example.txt. Instagram shares it
 # deliberately, so the example vault demonstrates the reuse report. If the
 # example data changes this value the reuse assertions below fail loudly

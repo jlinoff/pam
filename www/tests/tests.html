@@ -2567,6 +2567,88 @@ test('deactivating and reactivating keeps the title intact', () => {
 
 
 // ---------------------------------------------------------------------------
+// v2.5.4 — keys this version does not manage are kept
+// A record or field can carry keys written by a newer version or by hand.
+// Before v2.5.4 they were dropped on the first save.
+// ---------------------------------------------------------------------------
+import { unknownKeysJSON, restoreUnknownKeys } from '/js/utils.js'
+import { setRecordUnknownKeys, RECORD_KEYS } from '/js/record.js'
+import { setFieldUnknownKeys, FIELD_KEYS } from '/js/field.js'
+
+suite('utils.js — unknownKeysJSON / restoreUnknownKeys')
+test('no unknown keys gives an empty string', () => {
+  assertEqual(unknownKeysJSON({name: 'n', type: 't', value: 'v'}, FIELD_KEYS), '')
+})
+test('unknown keys are captured, known ones are not', () => {
+  const json = unknownKeysJSON({name: 'n', type: 't', value: 'v', format: 'markdown', x: {y: 1}},
+                               FIELD_KEYS)
+  assertEqual(json, JSON.stringify({format: 'markdown', x: {y: 1}}))
+})
+test('restoring adds the unknown keys back', () => {
+  const obj = restoreUnknownKeys({name: 'n'}, JSON.stringify({format: 'markdown'}))
+  assertEqual(obj.format, 'markdown')
+  assertEqual(obj.name, 'n')
+})
+test('restoring never overwrites a key PAM manages', () => {
+  const obj = restoreUnknownKeys({value: 'real'}, JSON.stringify({value: 'stale'}))
+  assertEqual(obj.value, 'real')
+})
+test('restoring ignores an empty or unreadable attribute', () => {
+  assertEqual(JSON.stringify(restoreUnknownKeys({a: 1}, null)), '{"a":1}')
+  assertEqual(JSON.stringify(restoreUnknownKeys({a: 1}, '{not json')), '{"a":1}')
+})
+
+suite('v2.5.4 — unknown record and field keys survive a save')
+test('record and field keys PAM does not manage are written back', () => {
+  const rawRecord = {title: 'T', active: true, created: '2026-01-01T00:00:00.000Z',
+                     color: 'red', tags: ['a', 'b'], fields: []}
+  const rawField = {name: 'note', type: 'textarea', value: 'x', format: 'markdown'}
+  const field = setFieldUnknownKeys(mkRecordField('note', 'textarea', 'x'),
+                                    unknownKeysJSON(rawField, FIELD_KEYS))
+  const rec = setRecordUnknownKeys(mkRecord('T', true, rawRecord.created, field),
+                                   unknownKeysJSON(rawRecord, RECORD_KEYS))
+  const recs = withScratchAccordion((scratch) => saveRecords(scratch, rec))
+  assertEqual(recs[0].color, 'red')
+  assertEqual(JSON.stringify(recs[0].tags), '["a","b"]')
+  assertEqual(recs[0].fields[0].format, 'markdown')
+  assertEqual(recs[0].fields[0].value, 'x')
+})
+test('a record without unknown keys saves exactly the managed keys', () => {
+  const recs = withScratchAccordion((scratch) =>
+    saveRecords(scratch, mkRecord('T', true, '2026-01-01T00:00:00.000Z',
+                                  mkRecordField('n', 'text', 'v'))))
+  assertEqual(Object.keys(recs[0]).sort().join(','), 'active,created,fields,title')
+  assertEqual(Object.keys(recs[0].fields[0]).sort().join(','), 'name,type,value')
+})
+
+suite('v2.5.4 — field names in the edit dialogue')
+function editContainerWith(...names) {
+  const container = xmk('div')
+  names.forEach((n) => container.xAppend(mkRecordEditField(n, 'text', container, 'v', true)))
+  return container
+}
+function editName(row) {
+  return row.querySelector('.x-fld-name').value
+}
+test('a new field with a used name gets a number', () => {
+  const c = editContainerWith('password')
+  assertEqual(editName(mkRecordEditField('password', 'password', c, '')), 'password1')
+})
+test('numbering skips numbers already in use', () => {
+  const c = editContainerWith('password', 'password1')
+  assertEqual(editName(mkRecordEditField('password', 'password', c, '')), 'password2')
+})
+test('a name that is only a substring of a used name is kept', () => {
+  const c = editContainerWith('notes')
+  assertEqual(editName(mkRecordEditField('note', 'text', c, '')), 'note')
+})
+test('copying an existing record keeps its names, duplicates included', () => {
+  const c = editContainerWith('url')
+  assertEqual(editName(mkRecordEditField('url', 'url', c, '', true)), 'url')
+})
+
+
+// ---------------------------------------------------------------------------
 // Phase 7 — load.js tests
 // loadCallback has heavy DOM dependencies (menuPrefsDlg, records-accordion,
 // about, x-num-records) — full load flow is covered by E2E tests.

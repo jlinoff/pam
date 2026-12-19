@@ -1,9 +1,9 @@
 // Load file.
 import { xmk, xget, xgetn, enableFunctionChaining } from './lib.js'
 import { statusBlip } from './status.js'
-import { icon, clog, mkPopupModalDlg, mkPopupModalDlgButton, setDarkLightTheme } from './utils.js'
-import { clearRecords, deleteRecord, findRecord, insertRecord, mkRecord } from './record.js'
-import { mkRecordField, enableBreachCheckButtons } from './field.js'
+import { icon, clog, mkPopupModalDlg, mkPopupModalDlgButton, setDarkLightTheme, unknownKeysJSON } from './utils.js'
+import { clearRecords, deleteRecord, findRecord, insertRecord, mkRecord, RECORD_KEYS, setRecordUnknownKeys } from './record.js'
+import { mkRecordField, enableBreachCheckButtons, FIELD_KEYS, setFieldUnknownKeys } from './field.js'
 import { menuPrefsDlg, resetPrefs, addDefaultRecordFields } from './prefs.js'
 import { decrypt } from './crypt.js'
 import { verifyIntegrity, INTEGRITY_FAILED, INTEGRITY_ABSENT } from './integrity.js'
@@ -425,7 +425,11 @@ function applyLoadedContent(json) {
         // a single source of truth for the data.
         for (let j=0; j<row.fields.length; j++ ) {
             let field = row.fields[j]
-            recordFields.push( mkRecordField(field.name, field.type, field.value) )
+            // Keys this version does not manage (written by a newer version,
+            // or by hand) are kept and written back unchanged on save.
+            recordFields.push( setFieldUnknownKeys(
+                mkRecordField(field.name, field.type, field.value),
+                unknownKeysJSON(field, FIELD_KEYS)) )
         }
 
         // Create the record in the DOM.
@@ -444,7 +448,9 @@ function applyLoadedContent(json) {
             row.created = new Date('1999-01-01T00:00:00Z').toISOString()
         }
 
-        let newRecord = mkRecord(title, row.active, row.created, ...recordFields)
+        let newRecord = setRecordUnknownKeys(
+            mkRecord(title, row.active, row.created, ...recordFields),
+            unknownKeysJSON(row, RECORD_KEYS))
         insertRecord(newRecord, title);
     }
     enablePrinting()

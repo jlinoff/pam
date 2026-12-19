@@ -6,6 +6,21 @@ import { mkGeneratePasswordDlg } from './password.js'
 import { checkPassword, REJECT, UNDETERMINED } from './breach.js'
 import { VALID_FIELD_TYPES } from './prefs-model.js'
 
+// The field keys PAM manages. Any other key on a field is kept as it was
+// loaded and written back on save (see unknownKeysJSON in utils.js).
+export const FIELD_KEYS = ['name', 'type', 'value']
+
+// Attach a field's unknown keys (JSON from unknownKeysJSON) to the element
+// that carries its data: the value div of a record field, or the row of an
+// edit dialogue field. Returns the element for chaining.
+export function setFieldUnknownKeys(elem, json) {
+    if (json) {
+        let target = elem.classList.contains('x-new-rec-fld') ? elem : elem.xGet('.x-fld-value')
+        target.setAttribute('data-fld-unknown-keys', json)
+    }
+    return elem
+}
+
 // Make record field with the name, type and value.
 //
 // fieldValue is the HTML shown on screen. rawValue is the stored value, kept
@@ -261,29 +276,29 @@ function mkRecordFieldNameListItems(nameTypeMap) {
 }
 
 // Make a record field based on the type that can be moved up or down.
-export function mkRecordEditField(name, type, container, value) {
+// keepName - true when copying an existing record's fields into the Edit or
+//            Clone dialogue: the stored name is used as is. Otherwise (a
+//            new field) the name is made unique within the dialogue.
+export function mkRecordEditField(name, type, container, value, keepName) {
     let drag = '<i class="bi bi-grip-vertical"></i>'
 
-    // See if name was already used, if so, append a number to the name to make it unique.
-    let names = container.xGetN('.x-fld-name')
-    let dups = {} // make sure it is not renamed to something that already exists
-    names.forEach( (n) => {
-        if (n.value.includes(name)) {
-            let pos = n.value.search(/\d/);
-            if (pos < 0) {
-                name = name + '1'
-            } else {
-                let base = n.value.slice(0, pos)
-                let num = parseInt(n.value.slice(pos)) + 1
-                name = base + num  // make a unique name
-                while (name in dups) { // make sure it is really unique
-                    num++
-                    name = base + num
-                }
-                dups[name] = num // cache 'em to avoid duplicates
+    // A new field whose name is already in use gets a number appended:
+    // password, password1, password2, ... Only an exact match counts.
+    // Before v2.5.4 this used a substring match and also ran when copying
+    // an existing record into the Edit dialogue, so saving an unchanged
+    // record renamed "note" to "note1" when it also had "notes", and a
+    // second "url" field to "url1".
+    if (!keepName) {
+        let used = new Set(Array.from(container.xGetN('.x-fld-name'), (n) => n.value))
+        if (used.has(name)) {
+            let base = name.replace(/\d+$/, '')
+            let num = 1
+            while (used.has(base + num)) {
+                num++
             }
+            name = base + num
         }
-    })
+    }
 
     // define the the value input element
     if (!value) {
@@ -517,7 +532,7 @@ export function mkRecordEditField(name, type, container, value) {
                     .xClass('float-none', 'w-auto', 'fs-5', 'px-2')
                     .xStyle({cursor: 'grab'})
                     .xAttrs({'title': 'field name draggable'})
-                    .xInnerHTML(`${drag} ${name}`),
+                    .xInnerHTML(`${drag} ${escapeHtml(name)}`),
                 editableFieldName,
                 editableFieldValue,
             ),
@@ -590,7 +605,10 @@ export function copyRecordFieldsToEditDlg(title, body, clone) {
         if (clone && !window.prefs.cloneFieldValues) {
             value = ''
         }
-        let fld = mkRecordEditField(name, type, body, value)
+        let fld = mkRecordEditField(name, type, body, value, true)
+        // Keys this version does not manage travel with the row, so they
+        // survive the edit whatever happens to the row's position.
+        setFieldUnknownKeys(fld, valueDiv.getAttribute('data-fld-unknown-keys'))
         body.xAppend(fld)
     }
 }

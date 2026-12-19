@@ -29,6 +29,24 @@ export function mkid(prefix) {
 }
 
 /**
+ * Escape text so that it displays literally when placed in HTML.
+ * <p>
+ * Record data (titles, field names, values) is user text, never markup.
+ * Anything that builds HTML from it must pass it through here; anything
+ * that reads it back must read the stored raw value, not the HTML.
+ * @param {string} text The literal text.
+ * @returns {string} The text with &, <, >, " and ' escaped.
+ */
+export function escapeHtml(text) {
+    return String(text)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;')
+}
+
+/**
  * Reports whether the value is a URL.
  * <p>
  * It is used to generate links in record views.

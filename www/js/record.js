@@ -5,7 +5,34 @@ import { searchRecords } from './search.js'
 import { clearAbout } from './about.js'
 import { scheduleVaultStatsRefresh } from './vault-ui.js'
 
-let INACTIVE = '<small>*INACTIVE*</small>&nbsp;'
+// Records keep their title in the accordion button's data-title attribute.
+// The button's visible contents are display only: the title as plain text,
+// preceded by an *INACTIVE* marker element when the record is inactive.
+// Code that needs the title must call getRecordTitle(), never read
+// innerHTML: before v2.5.4 the title was read back as HTML, so saving
+// changed "R&D" to "R&amp;D" and wrote the inactive marker into the
+// saved title.
+const INACTIVE_MARKER_CLASS = 'x-inactive-marker'
+
+// The title of the record that owns this accordion button.
+export function getRecordTitle(button) {
+    if (button.hasAttribute('data-title')) {
+        return button.getAttribute('data-title')
+    }
+    return button.textContent  // not expected: every record sets data-title
+}
+
+// Show the title as text, with the inactive marker when needed.
+function renderRecordTitle(button, active) {
+    let title = getRecordTitle(button)
+    button.replaceChildren()
+    if (!active) {
+        button.xAppend(
+            xmk('small').xClass(INACTIVE_MARKER_CLASS).xTextContent('*INACTIVE*'),
+            document.createTextNode('\u00a0'))
+    }
+    button.append(document.createTextNode(title))
+}
 
 // find record by title.
 // it does a case insensitive O(N) lookup so "Xyx" will be equal "xyz".
@@ -17,7 +44,7 @@ export function findRecord(title) {
     for (let i=0; i<accordionItems.length; i++) {
         let accordionItem = accordionItems[i]
         let button = accordionItem.xGet('.accordion-button')
-        let valueNormalized = button.innerHTML.trim().toLowerCase()
+        let valueNormalized = getRecordTitle(button).trim().toLowerCase()
         if (valueNormalized === titleNormalized ) {
             return accordionItem
         }
@@ -57,7 +84,7 @@ export function findRecordAfter(title) {
     for (let i=0; i<records.length; i++) {
         let record = records[i]
         let button = record.xGet('.accordion-button')
-        let valueNormalized = button.innerHTML.trim().toLowerCase()
+        let valueNormalized = getRecordTitle(button).trim().toLowerCase()
         if (valueNormalized > titleNormalized ) {
             return record // insertbefore
         }
@@ -151,20 +178,15 @@ export function mkRecord(title, active, created, ...recordFields) {
             if (event.target.checked) {
                 let item = event.target.xGetParentWithClass('accordion-item')
                 let button = item.xGet('.accordion-button')
-                let titleElem = item.getElementsByClassName('accordion-button')[0]
-                let title = titleElem.innerHTML
-                titleElem.innerHTML = title.replace(INACTIVE, '')
                 button.setAttribute('x-active', 'true')
+                renderRecordTitle(button, true)
                 searchRecords() // refresh
                 scheduleVaultStatsRefresh() // active/inactive changes both
             } else {
                 let item = event.target.xGetParentWithClass('accordion-item')
                 let button = item.xGet('.accordion-button')
-                let titleElem = item.getElementsByClassName('accordion-button')[0]
-                let title = titleElem.innerHTML
-                titleElem.innerHTML = title.replace(INACTIVE, '')
-                titleElem.innerHTML = INACTIVE + title
                 button.setAttribute('x-active', 'false')
+                renderRecordTitle(button, false)
                 searchRecords() // refresh
                 // Deactivating changes the reuse report (a retired credential
                 // is excluded when hideInactiveRecords is set) and moves the
@@ -197,7 +219,7 @@ export function mkRecord(title, active, created, ...recordFields) {
             xmk('span').xInnerHTML('&nbsp;Delete'))
         .xAddEventListener('click', (event) => {
             let ai = event.target.xGetParentWithClass('accordion-item')
-            let title = ai.xGet('.accordion-button').innerHTML
+            let title = getRecordTitle(ai.xGet('.accordion-button'))
             // UX-002: require confirmation before deleting
             if (!confirm(`Delete record "${title}"?\nThis cannot be undone.`)) {
                 return
@@ -251,20 +273,23 @@ export function mkRecord(title, active, created, ...recordFields) {
             myModal.show()
         })
 
+    let titleButton = xmk('button').xClass('accordion-button', 'fs-4', 'collapsed')
+        .xAttrs({
+            'type': 'button',
+            'data-bs-toggle': 'collapse',
+            'data-bs-target': '#' + rid2,
+            'aria-expanded': 'false',
+            'aria-controls': rid2,
+            'x-active': active.toString(),
+            'x-created': created,
+            'data-title': title,
+        })
+    renderRecordTitle(titleButton, active)
+
     return xmk('div').xAppend(
         xmk('div').xClass('accordion-item').xAppend(
             xmk('div').xId(rid1).xClass('accordion-header').xAppend(
-                xmk('button').xClass('accordion-button', 'fs-4', 'collapsed')
-                    .xAttrs({
-                        'type': 'button',
-                        'data-bs-toggle': 'collapse',
-                        'data-bs-target': '#' + rid2,
-                        'aria-expanded': 'false',
-                        'aria-controls': rid2,
-                        'x-active': active.toString(),
-                        'x-created': created,
-                    })
-                    .xInnerHTML(title)
+                titleButton
             ),
             xmk('div').xId(rid2)
                 .xAttrs({

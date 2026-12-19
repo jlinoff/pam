@@ -15,6 +15,7 @@ import { setAboutFileInfo } from './about.js'
 import { searchRecords } from './search.js'
 import { updateHtmlRenderingIndicator, updateFilePassCacheIndicator, updatePasswordSearchIndicator, updateBreachCheckIndicator } from './main.js'
 import { scheduleVaultStatsRefresh } from './vault-ui.js'
+import { stripInactiveMarker } from './vault.js'
 
 // load a file
 export function menuLoadDlg() {
@@ -376,7 +377,10 @@ function applyLoadedContent(json) {
     let numInactive = 0
     for (let i=0; i<json.records.length; i++) {
         let row = json.records[i]
-        let title = row.title
+        // Files saved before v2.5.4 stored the on-screen *INACTIVE* marker
+        // in the titles of records deactivated in that session. The
+        // record's active flag already carries that information.
+        let title = stripInactiveMarker(row.title)
         if (findRecord(title)) {
             switch (window.prefs.loadDupStrategy) {
             case 'ignore':

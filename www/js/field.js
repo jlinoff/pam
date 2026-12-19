@@ -1,14 +1,21 @@
 // record fields
 import { xmk } from './lib.js'
-import { icon, isURL, mkDraggableRow, sortDictByKey, copyTextToClipboard } from './utils.js'
+import { icon, isURL, mkDraggableRow, sortDictByKey, copyTextToClipboard, escapeHtml } from './utils.js'
 import { findRecord } from './record.js'
 import { mkGeneratePasswordDlg } from './password.js'
 import { checkPassword, REJECT, UNDETERMINED } from './breach.js'
+import { VALID_FIELD_TYPES } from './prefs-model.js'
 
 // Make record field with the name, type and value.
+//
+// fieldValue is the HTML shown on screen. rawValue is the stored value, kept
+// verbatim in data-fld-raw-value for every type; saving, editing, printing
+// and searching read it from there. User text is escaped before it goes into
+// fieldValue: it is data, never markup (the html type with
+// allowHtmlFieldRendering on is the one deliberate exception).
 export function mkRecordField(name, type, value) {
     let rawValue = value
-    let fieldValue = rawValue // is modified for display by password, textarea and url
+    let fieldValue = escapeHtml(rawValue) // is modified for display by password, textarea and url
 
     // copy to clipboard button for all fields.
     let fldButtons = []
@@ -17,13 +24,13 @@ export function mkRecordField(name, type, value) {
     switch (type) {
     case 'url':
         if (isURL(rawValue)) {
-            fieldValue = `<a href="${rawValue}" target="_blank">${rawValue}</a>`
+            fieldValue = `<a href="${escapeHtml(rawValue)}" target="_blank">${escapeHtml(rawValue)}</a>`
         }
         break
     case 'password':
         // show/hide button for password fields
         fieldValue = '*'.repeat(value.length)  // emulate the **** for password fields
-        fldButtons.push( mkRecordFieldPasswordShowHideButton(rawValue, fieldValue) )
+        fldButtons.push( mkRecordFieldPasswordShowHideButton(escapeHtml(rawValue), fieldValue) )
         // Always built, shown only when the preference is set.
         //
         // The first version created the button conditionally, which read
@@ -37,25 +44,27 @@ export function mkRecordField(name, type, value) {
         fldButtons.push( mkRecordFieldBreachCheckButton(rawValue) )
         break
     case 'textarea':
-        fieldValue = `<pre>${rawValue}</pre>` // needed to keep line breaks in HTML
+        fieldValue = `<pre>${escapeHtml(rawValue)}</pre>` // needed to keep line breaks in HTML
         break
     case 'html':
         if (window.prefs.allowHtmlFieldRendering) {
             fieldValue = rawValue // render as live HTML (SEC-001: only when explicitly enabled)
         } else {
             // Default: render as escaped plain text with </> badge (SEC-001)
-            let escaped = rawValue
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
+            let escaped = escapeHtml(rawValue)
             fieldValue = '<span class="badge bg-secondary me-1 x-html-disabled-badge" title="HTML rendering disabled (SEC-001)">&lt;/&gt;</span>' + escaped
         }
         break
-    case 'number':
-        // HTML number input — display raw value as plain text with clipboard button.
-        // Edit mode already uses <input type="number"> via mkRecordEditField.
-        break
     default:
+        // Every other known type (text, email, number, ...) is plain text
+        // with a clipboard button, already escaped above. Edit mode uses the
+        // matching <input type="..."> via mkRecordEditField.
+        if (!VALID_FIELD_TYPES.hasOwnProperty(type)) {
+            // A type this version of PAM does not know, most likely written
+            // by a newer version. Show it exactly as stored, line breaks
+            // included, rather than guessing at a format.
+            fieldValue = `<pre>${escapeHtml(rawValue)}</pre>`
+        }
         break
     }
     fldButtons.push(copyToClipboardButton) // copy to clipboard is the rightmost button
@@ -77,7 +86,7 @@ function mkRecordFldElement(name, type, fieldValue, rawValue, ...buttons) {
                     xmk('div')
                     //.xClass('border', 'fst-italic', 'x-fld-name')
                         .xClass('x-fld-name', 'overflow-auto', 'text-secondary')
-                        .xInnerHTML(name),
+                        .xTextContent(name),
                 ),
             xmk('div')
                 //.xClass('col-12', 'col-sm-7', 'text-start').xAppend(
@@ -574,27 +583,10 @@ export function copyRecordFieldsToEditDlg(title, body, clone) {
         if (!nameDiv) {
             continue // button row
         }
-        let name = nameDiv.innerHTML
+        let name = nameDiv.textContent
         let valueDiv = row.xGet('.x-fld-value')
-        let value = valueDiv.innerHTML
+        let value = valueDiv.getAttribute('data-fld-raw-value')  // set for every type
         let type = valueDiv.getAttribute('data-fld-type')
-        switch (type) {
-        case 'html':
-        case 'password':
-        case 'textarea':
-        case 'url':
-            // If the data-fld-raw-value is set use it, if not
-            // then use the value because we can be sure that it
-            // is not "hidden".
-            if (valueDiv.hasAttribute('data-fld-raw-value')) {
-                value = valueDiv.getAttribute('data-fld-raw-value')
-            } else {
-                value = valueDiv.getAttribute('value')
-            }
-            break
-        default:
-            break
-        }
         if (clone && !window.prefs.cloneFieldValues) {
             value = ''
         }

@@ -657,6 +657,73 @@ def test_edit_record_blank_title_rejected():
     driver.quit()
 
 
+def _load_then_save(driver, vault):
+    '''Helper: load a vault through loadCallback() and return what a save writes.
+
+    Uses the app's own modules (the same instances the page loaded), so this
+    exercises the real load path, integrity check included, and the real
+    serialiser, without the file dialogue.
+    '''
+    out = driver.execute_async_script('''
+        const done = arguments[arguments.length - 1];
+        (async () => {
+            const load = await import('./js/load.js');
+            const save = await import('./js/save.js');
+            load.loadCallback(arguments[0]);
+            await new Promise((r) => setTimeout(r, 1500));
+            const contents = {prefs: {}, records: []};
+            save.convertInternalDataToJSON(contents, 'now');
+            done(JSON.stringify(contents.records));
+        })().catch((e) => done('ERROR: ' + e));
+    ''', json.dumps(vault))
+    assert not out.startswith('ERROR'), out
+    return json.loads(out)
+
+
+def test_load_save_round_trip_is_exact():
+    '''
+    E2E: loading and saving must not change any title, name or value.
+
+    Regression test for the v2.5.3 bug where text was read back from the page
+    as HTML: "Tom & Jerry" was saved as "Tom &amp; Jerry", "a<b" became an
+    HTML element, and a title saved by a deactivated record carried the
+    on-screen *INACTIVE* marker. The marker in an older file is stripped on
+    load; everything else must come back exactly as it went in.
+    '''
+    awkward = 'R&D <lab> "q" \'s\' &amp; <b>bold</b>'
+    vault = {'meta': {}, 'prefs': {'hideInactiveRecords': False}, 'records': [
+        {'title': awkward, 'active': True, 'created': '2026-01-01T00:00:00.000Z',
+         'fields': [
+             {'name': 'text & co', 'type': 'text', 'value': 'Tom & Jerry a<b c>d'},
+             {'name': 'note', 'type': 'textarea', 'value': 'x < y & z\nline two'},
+             {'name': 'password', 'type': 'password', 'value': 'p&<w>"'},
+             {'name': 'unknown', 'type': 'mdtextarea', 'value': 'u & v\nline two'},
+         ]},
+        {'title': '<small>*INACTIVE*</small>&nbsp;Legacy', 'active': False,
+         'created': '2026-01-01T00:00:00.000Z',
+         'fields': [{'name': 'login', 'type': 'text', 'value': 'old'}]},
+    ]}
+    driver = get_driver()
+    driver.get(URL)
+    time.sleep(1)
+    saved = {rec['title']: rec for rec in _load_then_save(driver, vault)}
+
+    assert set(saved) == {awkward, 'Legacy'}, f'titles changed: {list(saved)}'
+    for before, after in zip(vault['records'][0]['fields'], saved[awkward]['fields']):
+        assert (after['name'], after['type'], after['value']) == \
+            (before['name'], before['type'], before['value']), \
+            f'field changed: {before} -> {after}'
+    assert saved['Legacy']['active'] is False
+
+    # The display shows the text literally: no markup from the data.
+    button = next(b for b in driver.find_elements(By.CLASS_NAME, 'accordion-button')
+                  if 'R&D' in b.text)
+    assert button.text == awkward, f'title displayed as {button.text!r}'
+    assert not button.find_elements(By.TAG_NAME, 'b'), 'title created an element'
+
+    driver.quit()
+
+
 # Facebook's password in www/examples/example.txt. Instagram shares it
 # deliberately, so the example vault demonstrates the reuse report. If the
 # example data changes this value the reuse assertions below fail loudly

@@ -2424,6 +2424,149 @@ test('serialises prefs into contents.prefs', () => {
 
 
 // ---------------------------------------------------------------------------
+// v2.5.4 — record text round-trips exactly
+// Before v2.5.4 titles, field names and plain-text values were written into
+// the page as HTML and read back as HTML when saving, so "R&D" was saved as
+// "R&amp;D", "a<b" became an HTML element, and deactivating a record saved
+// the on-screen *INACTIVE* marker into its title. Display now escapes, and
+// saving reads the stored raw values.
+// ---------------------------------------------------------------------------
+import { escapeHtml } from '/js/utils.js'
+import { getRecordTitle } from '/js/record.js'
+
+const AWKWARD = 'R&D <lab> "q" \'s\' &amp; &lt;b&gt; <b>bold</b>'
+
+// Swap a scratch accordion in, run fn, put the real one back.
+function withScratchAccordion(fn) {
+  const realAccordion = document.getElementById('records-accordion')
+  realAccordion.id = 'records-accordion-backup'
+  const scratch = xmk('div').xId('records-accordion')
+  document.body.appendChild(scratch)
+  try {
+    return fn(scratch)
+  } finally {
+    scratch.remove()
+    realAccordion.id = 'records-accordion'
+  }
+}
+
+function saveRecords(scratch, ...records) {
+  records.forEach((r) => scratch.appendChild(r))
+  const contents = { prefs: {}, records: [] }
+  convertInternalDataToJSON(contents, '2026-01-01T00:00:00.000Z')
+  return contents.records
+}
+
+suite('utils.js — escapeHtml')
+test('escapes the five HTML-significant characters', () => {
+  assertEqual(escapeHtml(`&<>"'`), '&amp;&lt;&gt;&quot;&#39;')
+})
+test('leaves ordinary text alone', () => {
+  assertEqual(escapeHtml('plain text 123'), 'plain text 123')
+})
+test('escaped text displays literally', () => {
+  const div = xmk('div').xInnerHTML(escapeHtml(AWKWARD))
+  assertEqual(div.textContent, AWKWARD)
+  assert(div.querySelector('b') === null, 'no element should be created')
+})
+
+suite('v2.5.4 — record text round-trips exactly')
+test('title with &, <, > and quotes is saved as typed', () => {
+  const recs = withScratchAccordion((scratch) =>
+    saveRecords(scratch, mkRecord(AWKWARD, true, '2026-01-01T00:00:00.000Z')))
+  assertEqual(recs[0].title, AWKWARD)
+})
+test('title is displayed as text, not markup', () => {
+  const rec = mkRecord('<b>bold</b> & co', true, '2026-01-01T00:00:00.000Z')
+  const button = rec.querySelector('.accordion-button')
+  assertEqual(button.textContent, '<b>bold</b> & co')
+  assert(button.querySelector('b') === null, 'the title must not create elements')
+  assertEqual(getRecordTitle(button), '<b>bold</b> & co')
+})
+test('field name with & and < is saved as typed', () => {
+  const recs = withScratchAccordion((scratch) =>
+    saveRecords(scratch, mkRecord('T', true, '2026-01-01T00:00:00.000Z',
+                                  mkRecordField('name & <co>', 'text', 'v'))))
+  assertEqual(recs[0].fields[0].name, 'name & <co>')
+})
+test('every known field type saves its value as typed', () => {
+  const types = Object.keys(VALID_FIELD_TYPES)
+  const fields = types.map((t) => mkRecordField(`f-${t}`, t, `${t}: ${AWKWARD}`))
+  const recs = withScratchAccordion((scratch) =>
+    saveRecords(scratch, mkRecord('T', true, '2026-01-01T00:00:00.000Z', ...fields)))
+  recs[0].fields.forEach((f, i) => {
+    assertEqual(f.type, types[i])
+    assertEqual(f.value, `${types[i]}: ${AWKWARD}`, `value of type ${types[i]}`)
+  })
+})
+test('an unknown field type saves its value as typed', () => {
+  const value = `line one ${AWKWARD}\nline two`
+  const recs = withScratchAccordion((scratch) =>
+    saveRecords(scratch, mkRecord('T', true, '2026-01-01T00:00:00.000Z',
+                                  mkRecordField('note', 'mdtextarea', value))))
+  assertEqual(recs[0].fields[0].type, 'mdtextarea')
+  assertEqual(recs[0].fields[0].value, value)
+})
+test('text and textarea values are displayed as text, not markup', () => {
+  for (const type of ['text', 'textarea', 'email']) {
+    const el = mkRecordField('f', type, '<b>bold</b> & co')
+    const valueDiv = el.querySelector('.x-fld-value')
+    assert(valueDiv.querySelector('b') === null, `${type}: no element should be created`)
+    assertEqual(valueDiv.textContent, '<b>bold</b> & co', `${type}: shown literally`)
+  }
+})
+test('an unknown field type is shown with its line breaks', () => {
+  const el = mkRecordField('note', 'mdtextarea', 'one\ntwo')
+  const pre = el.querySelector('.x-fld-value pre')
+  assert(pre !== null, 'unknown types are shown preformatted')
+  assertEqual(pre.textContent, 'one\ntwo')
+})
+test('a password shown with the eye button is displayed as text', () => {
+  const el = mkRecordField('pw', 'password', '<b>x</b>&y')
+  const valueDiv = el.querySelector('.x-fld-value')
+  el.querySelector('.bi-eye').click()
+  assertEqual(valueDiv.textContent, '<b>x</b>&y')
+  assert(valueDiv.querySelector('b') === null, 'no element should be created')
+})
+test('a url value with quotes cannot break out of the link', () => {
+  const url = 'https://example.com/?q="x" onmouseover="y"'
+  const el = mkRecordField('site', 'url', url)
+  const a = el.querySelector('.x-fld-value a')
+  assert(a !== null, 'a URL is shown as a link')
+  assertEqual(a.getAttribute('href'), url)
+  assert(!a.hasAttribute('onmouseover'), 'the value must not add attributes')
+})
+
+suite('v2.5.4 — inactive marker is display only')
+test('an inactive record shows the marker but saves the plain title', () => {
+  const rec = mkRecord('Old Bank', false, '2026-01-01T00:00:00.000Z')
+  const button = rec.querySelector('.accordion-button')
+  assert(button.querySelector('.x-inactive-marker') !== null, 'marker shown')
+  const recs = withScratchAccordion((scratch) => saveRecords(scratch, rec))
+  assertEqual(recs[0].title, 'Old Bank')
+  assertEqual(recs[0].active, false)
+})
+test('deactivating and reactivating keeps the title intact', () => {
+  const rec = mkRecord('Toggle Me', true, '2026-01-01T00:00:00.000Z')
+  const recs = withScratchAccordion((scratch) => {
+    scratch.appendChild(rec)
+    const checkbox = rec.querySelector('.form-check-input')
+    checkbox.click()  // deactivate
+    const button = rec.querySelector('.accordion-button')
+    assert(button.querySelector('.x-inactive-marker') !== null, 'marker after deactivate')
+    const inactive = saveRecords(scratch)
+    checkbox.click()  // reactivate
+    assert(button.querySelector('.x-inactive-marker') === null, 'no marker after reactivate')
+    return inactive.concat(saveRecords(scratch))
+  })
+  assertEqual(recs[0].title, 'Toggle Me')
+  assertEqual(recs[0].active, false)
+  assertEqual(recs[1].title, 'Toggle Me')
+  assertEqual(recs[1].active, true)
+})
+
+
+// ---------------------------------------------------------------------------
 // Phase 7 — load.js tests
 // loadCallback has heavy DOM dependencies (menuPrefsDlg, records-accordion,
 // about, x-num-records) — full load flow is covered by E2E tests.
@@ -4451,8 +4594,8 @@ test('a record with no fields canonicalizes without throwing', () => {
 
 suite('vault.js — stripInactiveMarker')
 test('removes the marker record.js prepends to a deactivated title', () => {
-  // convertInternalDataToJSON copies the accordion button's innerHTML
-  // verbatim, so the marker really is part of the title string.
+  // Files saved before v2.5.4 have the marker in the title string, because
+  // convertInternalDataToJSON then copied the accordion button's innerHTML.
   assertEqual(stripInactiveMarker('<small>*INACTIVE*</small>&nbsp;FedEx Web Print'),
               'FedEx Web Print')
 })

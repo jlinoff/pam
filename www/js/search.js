@@ -1,5 +1,6 @@
 import { xmk, xget } from './lib.js'
 import { statusBlip } from './status.js'
+import { getRecordTitle } from './record.js'
 
 let CACHED_SEARCH_VALUE = ''
 
@@ -60,7 +61,7 @@ export function searchRecords(value) {
     for (let i=0; i<accordionItems.length; i++) {
         let accordionItem = accordionItems[i]
         let button = accordionItem.xGet('.accordion-button')
-        let title = button.innerHTML
+        let title = getRecordTitle(button)
         let active = button.getAttribute('x-active') === 'true'
         let matched = false
 
@@ -79,7 +80,7 @@ export function searchRecords(value) {
             if (!matched && window.prefs.searchRecordFieldNames) {
                 let names = accordionItem.xGetN('.x-fld-name')
                 for (let element of names) {
-                    let name = element.innerHTML
+                    let name = element.textContent
                     if (name.match(regex)) {
                         matched = true
                         break

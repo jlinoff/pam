@@ -1,7 +1,7 @@
 // Load file.
 import { xmk, xget, xgetn, enableFunctionChaining } from './lib.js'
-import { statusBlip } from './status.js'
-import { icon, clog, mkPopupModalDlg, mkPopupModalDlgButton, setDarkLightTheme, unknownKeysJSON } from './utils.js'
+import { status, statusBlip } from './status.js'
+import { icon, clog, mkPopupModalDlg, mkPopupModalDlgButton, setDarkLightTheme, unknownKeysJSON, escapeHtml } from './utils.js'
 import { clearRecords, deleteRecord, findRecord, insertRecord, mkRecord, RECORD_KEYS, setRecordUnknownKeys } from './record.js'
 import { mkRecordField, enableBreachCheckButtons, FIELD_KEYS, setFieldUnknownKeys } from './field.js'
 import { menuPrefsDlg, resetPrefs, addDefaultRecordFields } from './prefs.js'
@@ -16,6 +16,7 @@ import { searchRecords } from './search.js'
 import { updateHtmlRenderingIndicator, updateFilePassCacheIndicator, updatePasswordSearchIndicator, updateBreachCheckIndicator } from './main.js'
 import { scheduleVaultStatsRefresh } from './vault-ui.js'
 import { stripInactiveMarker } from './vault.js'
+import { VALID_FIELD_TYPES } from './prefs-model.js'
 
 // load a file
 export function menuLoadDlg() {
@@ -373,6 +374,7 @@ function applyLoadedContent(json) {
     }
 
     let warned = 0
+    let unknownTypes = new Set()  // field types from a newer version of PAM
     let numActive = 0
     let numInactive = 0
     for (let i=0; i<json.records.length; i++) {
@@ -425,6 +427,9 @@ function applyLoadedContent(json) {
         // a single source of truth for the data.
         for (let j=0; j<row.fields.length; j++ ) {
             let field = row.fields[j]
+            if (!VALID_FIELD_TYPES.hasOwnProperty(field.type)) {
+                unknownTypes.add(field.type)
+            }
             // Keys this version does not manage (written by a newer version,
             // or by hand) are kept and written back unchanged on save.
             recordFields.push( setFieldUnknownKeys(
@@ -485,9 +490,20 @@ function applyLoadedContent(json) {
         lastUpdatedLine = `<br>Records were last updated on ` +
                           `${thenDate.toISOString()} (${fet}).`
     }
+    // Fields of a type this version does not know are kept exactly as
+    // loaded and saved back unchanged, but cannot be edited here (see
+    // mkRecordEditField). Say so once, and leave the message up.
+    let unknownTypesLine = ''
+    if (unknownTypes.size > 0) {
+        let names = Array.from(unknownTypes, (t) => `"${escapeHtml(String(t))}"`).join(', ')
+        let msg = `This vault has ${names} fields from a newer version of PAM. ` +
+                  'They are kept unchanged but cannot be edited in this version.'
+        unknownTypesLine = `<br>${msg}`
+        status(msg)
+    }
     setAboutFileInfo(
         `Loaded ${numActive} active and ${numInactive} inactive records ` +
-        `on ${now.toISOString()}.${lastUpdatedLine}`)
+        `on ${now.toISOString()}.${lastUpdatedLine}${unknownTypesLine}`)
     searchRecords('.')
 }
 

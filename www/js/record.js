@@ -531,6 +531,9 @@ function mkRecordFields(container) {
         let name = nameElem.value
         let type = valueElem.getAttribute('data-fld-type')
         let value = valueElem.value
+        if (valueElem.hasAttribute('data-fld-read-only')) {
+            value = valueElem.getAttribute('data-fld-raw-value')  // exactly as loaded
+        }
         let field = mkRecordField(name, type, value)
         setFieldUnknownKeys(field, flds[i].getAttribute('data-fld-unknown-keys'))
         recordFields.push(field)

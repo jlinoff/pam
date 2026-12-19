@@ -782,6 +782,63 @@ def test_unchanged_edit_keeps_names_and_unknown_keys():
     driver.quit()
 
 
+def test_unknown_field_type_is_kept_and_read_only():
+    '''
+    E2E: a field type from a newer version of PAM survives load, edit and
+    save exactly, cannot be edited, and the user is told why.
+
+    In v2.5.3 an unknown type was edited in an <input> of that type, which
+    the browser turns into a one-line text box, so saving the record dropped
+    the value's line breaks.
+    '''
+    unknown_value = 'line one & <two>\r\nline three'
+    vault = {'meta': {}, 'prefs': {}, 'records': [
+        {'title': 'Newer', 'active': True, 'created': '2026-01-01T00:00:00.000Z',
+         'fields': [
+             {'name': 'login', 'type': 'text', 'value': 'before'},
+             {'name': 'note', 'type': 'mdtextarea', 'value': unknown_value},
+         ]}]}
+    driver = get_driver()
+    driver.get(URL)
+    time.sleep(1)
+    _load_then_save(driver, vault)
+    status_text = driver.find_element(By.ID, 'status').text
+    assert 'newer version of PAM' in status_text, f'no notice shown: {status_text!r}'
+
+    record = driver.find_elements(By.CLASS_NAME, 'accordion-button')[0]
+    scroll_and_click(driver, record)
+    time.sleep(0.5)
+    edit_button = next(b for b in driver.find_elements(
+        By.CSS_SELECTOR, 'button[title="edit this record"]') if b.is_displayed())
+    scroll_and_click(driver, edit_button)
+    time.sleep(1)
+    dlg = driver.find_element(By.ID, 'editRecordDlg')
+    editor = dlg.find_element(By.CSS_SELECTOR, '.x-fld-value[data-fld-type="mdtextarea"]')
+    assert editor.tag_name == 'textarea' and editor.get_attribute('readonly'), \
+        'an unknown type should get a read-only textarea'
+    login = dlg.find_element(By.CSS_SELECTOR, '.x-fld-value[data-fld-type="text"]')
+    login.clear()
+    login.send_keys('after')
+    scroll_and_click(driver, dlg.find_element(By.CLASS_NAME, 'x-fld-record-save'))
+    time.sleep(1)
+
+    out = driver.execute_async_script('''
+        const done = arguments[arguments.length - 1];
+        (async () => {
+            const save = await import('./js/save.js');
+            const contents = {prefs: {}, records: []};
+            save.convertInternalDataToJSON(contents, 'now');
+            done(JSON.stringify(contents.records));
+        })();
+    ''')
+    fields = {f['name']: f for f in json.loads(out)[0]['fields']}
+    assert fields['login']['value'] == 'after', 'the known field should be editable'
+    assert fields['note'] == {'name': 'note', 'type': 'mdtextarea', 'value': unknown_value}, \
+        f'the unknown field changed: {fields["note"]}'
+
+    driver.quit()
+
+
 # Facebook's password in www/examples/example.txt. Instagram shares it
 # deliberately, so the example vault demonstrates the reuse report. If the
 # example data changes this value the reuse assertions below fail loudly

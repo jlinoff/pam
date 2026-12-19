@@ -334,6 +334,23 @@ export function mkRecordEditField(name, type, container, value, keepName) {
         // password length element
         let len = value ? value.length : 0
         passwordLength = xmk('span').xClass('x-fld-value-length', 'ms-3').xInnerHTML(len)
+    } else if ( !VALID_FIELD_TYPES.hasOwnProperty(type) ) {
+        // A type this version does not know, most likely written by a newer
+        // version of PAM. There is no editor for it here, and guessing one
+        // could damage it (an unknown <input type> becomes a one-line text
+        // box, which drops line breaks). It is shown read-only and saved
+        // exactly as loaded, from data-fld-raw-value, never from the
+        // textarea (which would normalise line endings).
+        let e = xmk('textarea')
+            .xAttrs({
+                'readonly': 'readonly',
+                'data-fld-read-only': 'true',
+                'data-fld-raw-value': value,
+                'title': `"${type}" fields come from a newer version of PAM. ` +
+                         'This version keeps the value unchanged but cannot edit it.',
+            })
+        e.value = value
+        inputs.push(e)
     } else {
         let e = xmk('input').xAttrs({'type': type, 'value': value})
         inputs.push(e)

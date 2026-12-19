@@ -2649,6 +2649,30 @@ test('copying an existing record keeps its names, duplicates included', () => {
 
 
 // ---------------------------------------------------------------------------
+// v2.5.4 — unknown field types are read-only in the edit dialogue
+// ---------------------------------------------------------------------------
+suite('v2.5.4 — unknown field types in the edit dialogue')
+test('an unknown type gets a read-only editor holding the exact value', () => {
+  const value = 'one\r\ntwo & <three>'
+  const row = mkRecordEditField('note', 'mdtextarea', xmk('div'), value, true)
+  const editor = row.querySelector('.x-fld-value')
+  assertEqual(editor.tagName, 'TEXTAREA', 'multi-line values need a textarea')
+  assert(editor.readOnly, 'the editor must be read-only')
+  assertEqual(editor.getAttribute('data-fld-raw-value'), value,
+              'the exact value is kept for saving')
+  assertEqual(editor.getAttribute('data-fld-type'), 'mdtextarea')
+})
+test('known types keep their normal editors', () => {
+  const row = mkRecordEditField('login', 'text', xmk('div'), 'v', true)
+  const editor = row.querySelector('.x-fld-value')
+  assertEqual(editor.tagName, 'INPUT')
+  assert(!editor.readOnly, 'known types stay editable')
+})
+
+// statusBlip timing needs the async runner; see runStatusTests below.
+
+
+// ---------------------------------------------------------------------------
 // Phase 7 — load.js tests
 // loadCallback has heavy DOM dependencies (menuPrefsDlg, records-accordion,
 // about, x-num-records) — full load flow is covered by E2E tests.
@@ -5320,6 +5344,39 @@ test('defaults to true', () => {
 })
 
 
+// v2.5.4 — statusBlip clears only its own message. A lasting notice set
+// by status() while a blip is showing (the load path does this: "loaded N
+// bytes", then the unknown-field-type notice) used to be wiped by the
+// blip's timer.
+async function runStatusTests() {
+  suite('v2.5.4 — statusBlip clears only its own message')
+  await runAsyncTest('a lasting status set after a blip survives the blip timeout', async () => {
+    const saved = window.prefs.statusMsgDurationMS
+    window.prefs.statusMsgDurationMS = 10
+    try {
+      statusBlip('short-lived')
+      status('lasting notice')
+      await new Promise((r) => setTimeout(r, 50))
+      assert(document.getElementById('status').textContent.includes('lasting notice'),
+             'the later message must not be cleared by the earlier blip')
+    } finally {
+      window.prefs.statusMsgDurationMS = saved
+    }
+  })
+  await runAsyncTest('a blip still clears itself', async () => {
+    const saved = window.prefs.statusMsgDurationMS
+    window.prefs.statusMsgDurationMS = 10
+    try {
+      statusBlip('goes away')
+      await new Promise((r) => setTimeout(r, 50))
+      assert(!document.getElementById('status').textContent.includes('goes away'),
+             'the blip should clear its own message')
+    } finally {
+      window.prefs.statusMsgDurationMS = saved
+    }
+  })
+}
+
 finalize() // update summary with sync results so far
 // Every async runner must be followed by finalize() before __TESTS_COMPLETE__
 // is set, because finalize() is what writes window.__TEST_RESULTS__ — the
@@ -5339,6 +5396,7 @@ runCryptTests()
   .then(runSaveRegressionTests)
   .then(runVaultFingerprintTests)
   .then(runBreachTests)
+  .then(runStatusTests)
   .then(finalize)
   .catch((err) => {
     // A throw in an async runner itself (not an individual test — those are

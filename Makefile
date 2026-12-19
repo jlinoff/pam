@@ -414,6 +414,8 @@ www/help/security.html: Makefile SECURITY.md www/help/index.css
 	$(call hdr,"security")
 	printf '[&lt;- Back to PAM](../index.html)\n\n---\n\n' > tmp_doc.md
 	cat SECURITY.md >> tmp_doc.md
+	# SECURITY.md sits at the repo root, so its links are written for GitHub.
+	sed -i 's|./docs/MIGRATION.md|./migration.html|g' tmp_doc.md
 	pandoc -s --css index.css -s --metadata title='PAM - Security' --html-q-tags -o $@ tmp_doc.md
 	rm -f tmp_doc.md
 

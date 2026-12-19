@@ -94,13 +94,13 @@ backup:	 ## create source backup
 
 # The rg test looks for embedded tabs which cause debug format problems and trailing white space.
 .PHONY: lint
-lint:  ## lint the source code
+lint: app-help  ## lint the source code
 	$(call hdr,"$@")
 	@if rg '\t' www/js/*js ; then printf '\033[31;1mERROR: embedded tabs found\033[0m\n'; exit 1 ; fi
 	@if rg '\s$$' www/js/*js ; then printf '\033[31;1mERROR: trailing whitespace found\033[0m\n'; exit 1 ; fi
 	jshint www
 	diff <(ls -1 www/icons/black/) <(ls -1 www/icons/blue)
-	pipenv run pylint tests/test_chrome.py tests/screenshots.py tests/check_images.py tests/check_toc.py tests/check_links.py tests/diag_churn.py
+	pipenv run pylint tests/test_chrome.py tests/screenshots.py tests/check_images.py tests/check_toc.py tests/check_links.py tests/diag_churn.py tests/check_help_links.py
 	# Documentation is part of the build. A broken anchor or a stale image
 	# reference is invisible in a Markdown preview and in the rendered help
 	# page — the link simply does nothing — so nothing else would ever notice.
@@ -110,6 +110,10 @@ lint:  ## lint the source code
 	# question is one check_images.py cannot ask: a link to the WRONG section
 	# resolves perfectly.
 	pipenv run python3 tests/check_toc.py
+	# The help pages are the README rebuilt to run from www/help/, so a link
+	# that is right on GitHub can 404 in the app. check_images.py reads the
+	# Markdown and cannot see that; this reads the generated HTML.
+	pipenv run python3 tests/check_help_links.py
 	@printf '\033[35;1m$@: PASSED\033[0m\n'
 
 # Make sure that the icons in www/icons/black and icons/blue/blue are the same.
@@ -291,6 +295,11 @@ check-toc: init  ## Verify the README table of contents against its headings.
 # build, not a thing checked afterwards.
 #
 # This target runs it alone, which is useful while editing the README.
+.PHONY: check-help-links
+check-help-links: app-help  ## Verify relative links in the generated help pages resolve.
+	$(call hdr,"$@")
+	pipenv run python3 tests/check_help_links.py
+
 .PHONY: check-images
 check-images: ## Verify README screenshots and internal links. No browser needed.
 	$(call hdr,"$@")
@@ -360,7 +369,7 @@ run-single-test: init lint | tests/test_pam.py
 	PORT=$(PORT) pipenv run python3 -m pytest -k test_pam_setup tests/test_chrome.py
 
 .PHONY: app-help
-app-help: www/help/index.html www/help/quickstart.html www/help/security.html www/help/architecture.html www/help/history.html  ## generate the pam help
+app-help: www/help/index.html www/help/quickstart.html www/help/security.html www/help/architecture.html www/help/history.html www/help/migration.html  ## generate the pam help
 
 # requires sed 4.8 or later
 www/help/index.html: Makefile README.md www/help/index.css \
@@ -381,6 +390,10 @@ www/help/index.html: Makefile README.md www/help/index.css \
 	sed -i "s/ PP: -->//g" tmp.md
 	sed -i 's|./docs/QUICKSTART.md|./quickstart.html|g' tmp.md
 	sed -i 's|./docs/HISTORY.md|./history.html|g' tmp.md
+	sed -i 's|./docs/MIGRATION.md|./migration.html|g' tmp.md
+	# Markdown links into www/ resolve from the repo root on GitHub but from
+	# www/help/ in the app, so www/js/lib.js must become ../js/lib.js.
+	sed -i 's@](www/@](../@g' tmp.md
 	cat tmp.md | grep -v '\[!\[Release\](' | grep -v '!\[Workflow\](' > tmp1.md
 	mv tmp1.md tmp.md
 	echo '' >> tmp.md
@@ -416,6 +429,13 @@ www/help/history.html: Makefile docs/HISTORY.md www/help/index.css
 	printf '[&lt;- Back to PAM](../index.html)\n\n---\n\n' > tmp_doc.md
 	cat docs/HISTORY.md >> tmp_doc.md
 	pandoc -s --css index.css -s --metadata title='PAM - History' --html-q-tags -o $@ tmp_doc.md
+	rm -f tmp_doc.md
+
+www/help/migration.html: Makefile docs/MIGRATION.md www/help/index.css
+	$(call hdr,"migration")
+	printf '[&lt;- Back to PAM](../index.html)\n\n---\n\n' > tmp_doc.md
+	cat docs/MIGRATION.md >> tmp_doc.md
+	pandoc -s --css index.css -s --metadata title='PAM - Migration' --html-q-tags -o $@ tmp_doc.md
 	rm -f tmp_doc.md
 
 SRC_FILES := VERSION README.md \

@@ -9,7 +9,7 @@ a reference for users who have questions about the transition.
 ## Do I need to do anything?
 
 **Probably not immediately.** If your master password is strong, your v1 files
-are not immediately exploitable. See [MIGRATION.md](./MIGRATION.md) for a
+are not immediately exploitable. See [MIGRATION.md](../MIGRATION.md) for a
 full risk assessment.
 
 When you are ready to migrate, the process is a single save operation:
@@ -34,5 +34,5 @@ readable in PAM 2.0 and all future versions.
 
 ## References
 
-- [MIGRATION.md](./MIGRATION.md) — full technical details and risk assessment
-- [RELEASE_NOTES_v2.0.md](./RELEASE_NOTES_v2.0.md) — what changed in 2.0
+- [MIGRATION.md](../MIGRATION.md) — full technical details and risk assessment
+- [v2.0 release notes](../release-notes/v2.0.md) — what changed in 2.0

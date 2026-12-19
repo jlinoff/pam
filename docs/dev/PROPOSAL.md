@@ -71,7 +71,7 @@ the item moved.
 
 | Item | State |
 |---|---|
-| 1–4 | **released in v2.3.0** — see `RELEASE_NOTES_v2.3.0.md` |
+| 1–4 | **released in v2.3.0** — see `docs/release-notes/v2.3.0.md` |
 | 5. Password breach check | **released in v2.4.0** |
 | 6. README pass | **released in v2.4.0** — including SECURITY.md, which claimed "No data is ever sent to a server" |
 | 7. Vault diff | **DEFERRED** — already solved outside PAM by [pam-crypt](https://github.com/jlinoff/pam-crypt) + `meld`, and better solved there. Remaining value is mobile, and diffing without disclosing values |
@@ -94,7 +94,7 @@ the item moved.
 ## Shipped in v2.3.0
 
 Items 1 to 4 are released and their reasoning now lives in
-`RELEASE_NOTES_v2.3.0.md`, which is the durable record. Summarised here only so
+`docs/release-notes/v2.3.0.md`, which is the durable record. Summarised here only so
 this document still reads in order:
 
 1. **Vault fingerprint** — two hashes in About, partitioned by `active`, so a

@@ -5,7 +5,7 @@
 
 personal account manager webapp
 
-> **New to PAM?** Start with the [Quick Start guide](./QUICKSTART.md) — get up and running in five minutes.
+> **New to PAM?** Start with the [Quick Start guide](./docs/QUICKSTART.md) — get up and running in five minutes.
 
 
 <details>
@@ -550,7 +550,7 @@ contents _if a strong password was used_.
 > **Note for existing users:** PAM v1 files used a lower iteration
 > count and had a salt entropy bug. If you have v1 files, re-save them
 > in PAM to upgrade them to the v2 format. See
-> [MIGRATION.md](./MIGRATION.md) for details.
+> [MIGRATION.md](./docs/MIGRATION.md) for details.
 
 Passwords like _"secret"_ or _"password123"_ or any other password
 that can be found in freely available password dictionaries like the
@@ -2331,7 +2331,7 @@ request, not three.
 > `Math.random()`, which is not a cryptographic generator, so the entropy
 > figures in this section did not hold for them. If a memorable password from
 > an earlier version protects something that matters, regenerate it. Cryptic
-> passwords were never affected. See `RELEASE_NOTES_v2.4.1.md`.
+> passwords were never affected. See `docs/release-notes/v2.4.1.md`.
 
 **Nothing is sent until you ask.** Opening the report does not contact anyone;
 the requests begin when you press **Check** and stop when you press **Cancel**
@@ -3077,7 +3077,7 @@ a plaintext export when all you want is to look.
 > load them in PAM and re-save them before attempting command-line
 > operations. v1 files used a different key derivation that is both
 > weaker and harder to replicate outside the browser. See
-> [MIGRATION.md](./MIGRATION.md) for details.
+> [MIGRATION.md](./docs/MIGRATION.md) for details.
 
 The v2 file format is structured as follows:
 
@@ -3322,4 +3322,4 @@ PAM is the latest in a series of password managers written over the past
 twenty years, each building on lessons learned from the last. The lineage
 runs from passman (2010) → qspm (2018) → myvault (2020) → PAM (2022).
 
-See [HISTORY.md](./HISTORY.md) for the full story.
+See [HISTORY.md](./docs/HISTORY.md) for the full story.

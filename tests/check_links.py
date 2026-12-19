@@ -43,7 +43,7 @@ import sys
 import urllib.error
 import urllib.request
 
-DOCS = ['README.md', 'SECURITY.md', 'PROPOSAL.md']
+DOCS = ['README.md', 'SECURITY.md', 'docs/dev/PROPOSAL.md']
 
 TIMEOUT = 15
 

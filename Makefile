@@ -98,7 +98,7 @@ lint:  ## lint the source code
 	$(call hdr,"$@")
 	@if rg '\t' www/js/*js ; then printf '\033[31;1mERROR: embedded tabs found\033[0m\n'; exit 1 ; fi
 	@if rg '\s$$' www/js/*js ; then printf '\033[31;1mERROR: trailing whitespace found\033[0m\n'; exit 1 ; fi
-	jshint --config jshint.json www
+	jshint www
 	diff <(ls -1 www/icons/black/) <(ls -1 www/icons/blue)
 	pipenv run pylint tests/test_chrome.py tests/screenshots.py tests/check_images.py tests/check_toc.py tests/check_links.py tests/diag_churn.py
 	# Documentation is part of the build. A broken anchor or a stale image
@@ -379,8 +379,8 @@ www/help/index.html: Makefile README.md www/help/index.css \
 	sed -i "s|__GIT_BRANCH__|$$(git rev-parse --abbrev-ref HEAD | tr -d ' \n')|g" tmp.md
 	sed -i "s/<!-- PP: //g" tmp.md
 	sed -i "s/ PP: -->//g" tmp.md
-	sed -i 's|./QUICKSTART.md|./quickstart.html|g' tmp.md
-	sed -i 's|./HISTORY.md|./history.html|g' tmp.md
+	sed -i 's|./docs/QUICKSTART.md|./quickstart.html|g' tmp.md
+	sed -i 's|./docs/HISTORY.md|./history.html|g' tmp.md
 	cat tmp.md | grep -v '\[!\[Release\](' | grep -v '!\[Workflow\](' > tmp1.md
 	mv tmp1.md tmp.md
 	echo '' >> tmp.md
@@ -390,10 +390,10 @@ www/help/index.html: Makefile README.md www/help/index.css \
 	pandoc -s --css index.css -s --metadata title='PAM - help' --html-q-tags -o $@ tmp.md
 	rm -f tmp*.md
 
-www/help/quickstart.html: Makefile QUICKSTART.md www/help/index.css
+www/help/quickstart.html: Makefile docs/QUICKSTART.md www/help/index.css
 	$(call hdr,"quickstart")
 	printf '[&lt;- Back to PAM](../index.html)\n\n---\n\n' > tmp_doc.md
-	cat QUICKSTART.md >> tmp_doc.md
+	cat docs/QUICKSTART.md >> tmp_doc.md
 	pandoc -s --css index.css -s --metadata title='PAM - Quick Start' --html-q-tags -o $@ tmp_doc.md
 	rm -f tmp_doc.md
 
@@ -404,17 +404,17 @@ www/help/security.html: Makefile SECURITY.md www/help/index.css
 	pandoc -s --css index.css -s --metadata title='PAM - Security' --html-q-tags -o $@ tmp_doc.md
 	rm -f tmp_doc.md
 
-www/help/architecture.html: Makefile ARCHITECTURE.md www/help/index.css
+www/help/architecture.html: Makefile docs/ARCHITECTURE.md www/help/index.css
 	$(call hdr,"architecture")
 	printf '[&lt;- Back to PAM](../index.html)\n\n---\n\n' > tmp_doc.md
-	cat ARCHITECTURE.md >> tmp_doc.md
+	cat docs/ARCHITECTURE.md >> tmp_doc.md
 	pandoc -s --css index.css -s --metadata title='PAM - Architecture' --html-q-tags -o $@ tmp_doc.md
 	rm -f tmp_doc.md
 
-www/help/history.html: Makefile HISTORY.md www/help/index.css
+www/help/history.html: Makefile docs/HISTORY.md www/help/index.css
 	$(call hdr,"history")
 	printf '[&lt;- Back to PAM](../index.html)\n\n---\n\n' > tmp_doc.md
-	cat HISTORY.md >> tmp_doc.md
+	cat docs/HISTORY.md >> tmp_doc.md
 	pandoc -s --css index.css -s --metadata title='PAM - History' --html-q-tags -o $@ tmp_doc.md
 	rm -f tmp_doc.md
 
@@ -491,7 +491,7 @@ project.zip: $(GIT_SRC_FILES)
 
 .PHONY: webtest
 webtest:  ## Serve the pam-vault-diff.html web tool on localhost.
-	./webtest.sh www/index.html
+	./scripts/webtest.sh www/index.html
 
 # could replace
 #   awk -F'##' '{printf("%-16s %s\n",$1,$2)}'

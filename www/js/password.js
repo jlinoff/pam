@@ -3,7 +3,7 @@ import { xmk } from './lib.js'
 import { statusBlip } from './status.js'
 import { words } from './en_words.js'
 import { icon, clog, setDarkLightTheme, copyTextToClipboard, mkPopupModalDlg, mkPopupModalDlgButton } from './utils.js'
-import { checkPassword, REJECT, UNDETERMINED } from './breach.js'
+import { checkPassword, structuralWeaknesses, REJECT, UNDETERMINED } from './breach.js'
 
 export const ALPHA_LOWER = "abcdefghijklmnopqrstuvwxyz"
 export const ALPHA_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -49,18 +49,84 @@ export function randomInt(bound) {
     return value % bound
 }
 
-// generate a cryptic password
-// length - is the length for the resulting password
-// alphabet - is the array of characters to use
-export function getCrypticPassword(length, alphabet) {
-    // randomInt() per character rather than one Uint8Array masked with
+// Character classes, as breach.js's entropy estimate sees them.
+const CHARACTER_CLASSES = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/]
+
+// Draws per password before settling for the best candidate seen. With the
+// default alphabet a draw is rejected about 2.2% of the time at length 30 and
+// about 18% at length 16, so 100 consecutive rejections only happen when no
+// candidate CAN pass: a length too short to clear the entropy floor, or an
+// alphabet like hex at a length where its sequences are unavoidable. The
+// limit keeps those cases from looping forever.
+const MAX_GENERATION_ATTEMPTS = 100
+
+function hasEveryClass(text, classes) {
+    return classes.every(re => re.test(text))
+}
+
+function drawCharacters(length, alphabet, rand) {
+    // rand() per character rather than one Uint8Array masked with
     // `% alphabet.length`: 256 is not a multiple of the 72-character
     // alphabet, so that mapping favoured the first 40 characters slightly.
     let result = ''
     for (let i = 0; i < length; i++) {
-        result += alphabet.charAt(randomInt(alphabet.length))
+        result += alphabet.charAt(rand(alphabet.length))
     }
-    return result;
+    return result
+}
+
+/**
+ * Generate a cryptic password.
+ *
+ * Draws uniformly from the alphabet and rejects candidates that fail either
+ * of two rules, drawing again until one passes:
+ *
+ * 1. PAM's own checker must accept it. The checker skips its pattern checks
+ *    only above 180 estimated bits, and a 30-character password that happens
+ *    to contain no symbol is estimated at 179 (30 x log2(62)), so about 26
+ *    in a million default passwords were flagged by PAM as weak the moment
+ *    it made them. At user-chosen shorter lengths the estimate is always
+ *    under 180 and the rate was 0.1-0.2%. Found by the unit test below on
+ *    `tCI9cQwvUtr1TImXzUrDlyKdQrrV1a`, rejected for the sequence "wvut".
+ *
+ * 2. It must contain every character class the alphabet offers, when the
+ *    length allows. That removes the symbol-free case above at the default
+ *    length, and means generated passwords meet the "must contain a digit
+ *    and a symbol" rules many sites impose.
+ *
+ * Rejection sampling keeps the result uniform over the passwords that pass.
+ * The cost is small: rule 2 removes 2.2% of 30-character strings, 0.03 bits
+ * of 185; rule 1 removes a few thousandths of a bit more.
+ *
+ * If no candidate passes within MAX_GENERATION_ATTEMPTS, the last one that
+ * satisfied rule 2 is returned (or the last one drawn), so a length too short
+ * for the entropy floor still gets a password rather than a hang.
+ *
+ * @param {number} length - characters in the result
+ * @param {string} alphabet - characters to draw from
+ * @param {function(number): number} [rand=randomInt] - returns an integer in
+ *     [0, bound); injectable so tests can feed known candidates
+ * @returns {string}
+ */
+export function getCrypticPassword(length, alphabet, rand = randomInt) {
+    if (length <= 0) {
+        return ''
+    }
+    const required = CHARACTER_CLASSES.filter(re => re.test(alphabet))
+    const enforceClasses = length >= required.length
+    let candidate = ''
+    let fallback = ''
+    for (let attempt = 0; attempt < MAX_GENERATION_ATTEMPTS; attempt++) {
+        candidate = drawCharacters(length, alphabet, rand)
+        if (enforceClasses && !hasEveryClass(candidate, required)) {
+            continue
+        }
+        if (structuralWeaknesses(candidate).length === 0) {
+            return candidate
+        }
+        fallback = candidate
+    }
+    return fallback || candidate
 }
 
 export function getRandomWord(minlen, maxlen) {

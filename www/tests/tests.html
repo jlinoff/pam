@@ -449,6 +449,77 @@ test('length zero produces empty string', () => {
   assertEqual(getCrypticPassword(0, ALPHABET), '')
 })
 
+// A stand-in for randomInt() that yields the characters of the given
+// candidates in order, so a test can hand getCrypticPassword() a password it
+// must reject and the one it should settle on. Throws if asked for more, which
+// would mean the generator drew a candidate the test did not expect.
+function scriptedRand(alphabet, ...candidates) {
+  const indexes = candidates.join('').split('').map(c => {
+    const i = alphabet.indexOf(c)
+    if (i < 0) throw new Error(`scriptedRand: ${c} is not in the alphabet`)
+    return i
+  })
+  let next = 0
+  return (bound) => {
+    if (next >= indexes.length) throw new Error('scriptedRand: ran out of candidates')
+    assertEqual(bound, alphabet.length, 'rand() bound should be the alphabet length')
+    return indexes[next++]
+  }
+}
+
+test('redraws a candidate its own checker rejects', () => {
+  // Every class present, so only the checker can reject it: "abcd" is a
+  // sequence, and at 16 characters the pattern checks always apply.
+  const rejected = 'abcdX#7mQ2pZ9kR!'
+  const accepted = 'Xk7#mQ2pZ9wR!eT4'
+  assert(structuralWeaknesses(rejected).length > 0, 'precondition: checker rejects the first')
+  assertEqual(getCrypticPassword(16, ALPHABET, scriptedRand(ALPHABET, rejected, accepted)),
+              accepted)
+})
+
+test('redraws a candidate missing a character class (the CI failure)', () => {
+  // The password that failed the unit tests in CI: no symbol, so estimated at
+  // 179 bits, one under the pattern-check ceiling, then rejected for "wvut".
+  // The class rule now rejects it before the checker sees it.
+  const ciFailure = 'tCI9cQwvUtr1TImXzUrDlyKdQrrV1a'
+  const withSymbol = 'tCI9cQ#vUtr1TImXzUrDlyKdQrrV1a'
+  assertEqual(getCrypticPassword(30, ALPHABET, scriptedRand(ALPHABET, ciFailure, withSymbol)),
+              withSymbol)
+})
+
+test('requires only the classes the alphabet offers', () => {
+  // Lowercase only: nothing else can be required, and the first draw (long
+  // enough to clear the pattern-check ceiling) is returned as is.
+  const candidate = 'mxkqzvwjpltrhgnbfdsyceaiouqzmxvkwjptlrhg'
+  assertEqual(getCrypticPassword(40, ALPHA_LOWER, scriptedRand(ALPHA_LOWER, candidate)),
+              candidate)
+})
+
+test('returns a password rather than hang when none can pass', () => {
+  // 8 characters can never clear the 60-bit floor, so every draw is rejected;
+  // the attempt limit must end the loop and still return a valid password.
+  for (const [len, alphabet] of [[8, ALPHABET], [4, ALPHABET], [6, DEC_DIGITS]]) {
+    const pwd = getCrypticPassword(len, alphabet)
+    assertEqual(pwd.length, len, `length should be ${len}`)
+    for (const c of pwd) assert(alphabet.includes(c), `unexpected char: ${c}`)
+  }
+})
+
+test('generated passwords pass the checker and include every class', () => {
+  // Before the fix: about 1 in 530 rejected by the checker at length 16 and
+  // 18% missing a class there, so this failed on essentially every run.
+  for (const len of [16, 20, 30]) {
+    for (let i = 0; i < 300; i++) {
+      const pwd = getCrypticPassword(len, ALPHABET)
+      assertEqual(structuralWeaknesses(pwd).length, 0,
+                  `length ${len}: rejected ${pwd} (${structuralWeaknesses(pwd).join('; ')})`)
+      for (const re of [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/]) {
+        assert(re.test(pwd), `length ${len}: ${pwd} has no character matching ${re}`)
+      }
+    }
+  }
+})
+
 suite('password.js — getMemorablePassword')
 test('produces a non-empty result', () => {
   const pwd = getMemorablePassword(20)

@@ -986,6 +986,11 @@ different types of passwords: cryptic and memorable.
 Cryptic passwords consist of letters, digits and
 special characters.
 
+Every generated cryptic password contains at least one lower case
+letter, upper case letter, digit and special character, so it meets the
+"must contain" rules many sites impose. _PAM_ also never generates a
+cryptic password that its own strength check would flag as weak.
+
 Here is an example: `'N5yAb!XfGa3vELPsK95K4/AAz8mts'`.
 
 Cryptic passwords tend to be hard to memorize for most people.

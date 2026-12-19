@@ -496,10 +496,12 @@ function applyLoadedContent(json) {
     let unknownTypesLine = ''
     if (unknownTypes.size > 0) {
         let names = Array.from(unknownTypes, (t) => `"${escapeHtml(String(t))}"`).join(', ')
-        let msg = `This vault has ${names} fields from a newer version of PAM. ` +
-                  'They are kept unchanged but cannot be edited in this version.'
-        unknownTypesLine = `<br>${msg}`
-        status(msg)
+        unknownTypesLine = `<br>This vault has ${names} fields from a newer version ` +
+                           'of PAM. They are kept unchanged but cannot be edited ' +
+                           'in this version.'
+        // Short enough to stay on one line in the footer; the About
+        // dialogue has the full sentence.
+        status(`newer field types kept read-only: ${names}`)
     }
     setAboutFileInfo(
         `Loaded ${numActive} active and ${numInactive} inactive records ` +

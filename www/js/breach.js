@@ -372,8 +372,14 @@ export const MIN_ENTROPY_BITS = 60
 // the unit tests, on `#1H20548n1G#z0O%^tQ2VgUwp9.zhn` — rejected for
 // containing "2054".
 //
-// Three times the floor. Well above anything a person composes by hand, well
-// below what the generator produces at its default length.
+// Three times the floor. Well above anything a person composes by hand.
+//
+// It is NOT safely below everything the generator produces, as this comment
+// once claimed. The estimate counts the classes present, so a 30-character
+// password that happens to contain no symbol scores 30 x log2(62) = 179, one
+// bit short, and gets the pattern checks; at user-chosen shorter lengths every
+// password does. getCrypticPassword() therefore redraws any candidate this
+// module rejects, rather than relying on this ceiling to keep its output clear.
 const PATTERN_CHECK_CEILING = MIN_ENTROPY_BITS * 3
 
 /**

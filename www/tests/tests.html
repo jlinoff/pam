@@ -2673,6 +2673,148 @@ test('known types keep their normal editors', () => {
 
 
 // ---------------------------------------------------------------------------
+// v2.5.4 — markdown view of textarea fields
+// ---------------------------------------------------------------------------
+import { renderMarkdown, renderInline, splitTableRow } from '/js/markdown.js'
+
+// Render into a detached element so tests can query the result.
+function md(text) {
+  return xmk('div').xInnerHTML(renderMarkdown(text))
+}
+
+suite('markdown.js — never produces markup from the input')
+test('raw HTML is shown as text', () => {
+  // <\/script> rather than a literal closing tag, which would end this page's
+  // own inline <script> element.
+  const el = md('<b>bold</b> <script>alert(1)<\/script> <img src=x onerror=y>')
+  assert(el.querySelector('b, script, img') === null, 'no elements from the input')
+  assert(el.textContent.includes('<script>alert(1)<\/script>'), 'shown literally')
+})
+test('images are not rendered', () => {
+  const el = md('![tracker](https://example.com/pixel.png)')
+  assert(el.querySelector('img') === null, 'no image element')
+  assert(el.textContent.includes('https://example.com/pixel.png'), 'shown literally')
+})
+test('links are not rendered', () => {
+  const el = md('[click](javascript:alert(1)) and [site](https://example.com)')
+  assert(el.querySelector('a') === null, 'no link element')
+})
+test('HTML inside a table cell and a code span stays text', () => {
+  const el = md('| a | b |\n|---|---|\n| <i>x</i> | `<u>y</u>` |')
+  assert(el.querySelector('i:not(.bi), u') === null, 'no elements from cells')
+  assertEqual(el.querySelector('code').textContent, '<u>y</u>')
+})
+test('quotes in a cell cannot break out of the copy attribute', () => {
+  const el = md('| a |\n|---|\n| x" onclick="y |')
+  const button = el.querySelector('td .x-md-copy')
+  assertEqual(button.getAttribute('data-md-copy'), 'x" onclick="y')
+  assert(!button.hasAttribute('onclick'), 'no attribute from the input')
+})
+
+suite('markdown.js — tables')
+test('a pipe table becomes a table with header and rows', () => {
+  const el = md('| code | used |\n|------|------|\n| 1111 | no |\n| 2222 | yes |')
+  const table = el.querySelector('table')
+  assert(table !== null, 'table rendered')
+  assertEqual(Array.from(table.querySelectorAll('th'), (th) => th.textContent.trim()).join(','),
+              'code,used')
+  assertEqual(table.querySelectorAll('tbody tr').length, 2)
+  assertEqual(table.querySelector('tbody td').textContent.trim(), '1111')
+})
+test('alignment markers become alignment classes', () => {
+  const el = md('| l | c | r |\n|:--|:-:|--:|\n| 1 | 2 | 3 |')
+  const tds = el.querySelectorAll('tbody td')
+  assert(tds[0].classList.contains('text-start'))
+  assert(tds[1].classList.contains('text-center'))
+  assert(tds[2].classList.contains('text-end'))
+})
+test('outer pipes are optional', () => {
+  const el = md('a | b\n--|--\n1 | 2')
+  assertEqual(el.querySelectorAll('tbody td').length, 2)
+})
+test('an escaped pipe stays in the cell', () => {
+  assertEqual(JSON.stringify(splitTableRow('| a \\| b | c |')), '["a | b","c"]')
+})
+test('short rows are padded and long rows trimmed to the header', () => {
+  const el = md('| a | b |\n|---|---|\n| 1 |\n| 1 | 2 | 3 |')
+  const rows = el.querySelectorAll('tbody tr')
+  assertEqual(rows[0].querySelectorAll('td').length, 2)
+  assertEqual(rows[1].querySelectorAll('td').length, 2)
+})
+test('each cell carries its raw text for copying', () => {
+  const el = md('| code |\n|---|\n| **AB-12** |')
+  assertEqual(el.querySelector('td .x-md-copy').getAttribute('data-md-copy'), '**AB-12**')
+})
+test('a pipe in ordinary text is not a table', () => {
+  const el = md('this | that')
+  assert(el.querySelector('table') === null)
+})
+
+suite('markdown.js — other blocks and inline formatting')
+test('emphasis, strong, strikethrough and code', () => {
+  const el = xmk('div').xInnerHTML(renderInline('**b** *i* _i2_ __b2__ ~~s~~ `c`'))
+  assertEqual(el.querySelectorAll('strong').length, 2)
+  assertEqual(el.querySelectorAll('em').length, 2)
+  assertEqual(el.querySelector('del').textContent, 's')
+  assertEqual(el.querySelector('code').textContent, 'c')
+})
+test('underscores inside words are left alone', () => {
+  const el = xmk('div').xInnerHTML(renderInline('snake_case_name'))
+  assert(el.querySelector('em') === null)
+  assertEqual(el.textContent, 'snake_case_name')
+})
+test('headings are rendered at modest levels', () => {
+  const el = md('# Top\n### Third')
+  assertEqual(el.querySelector('h4').textContent, 'Top')
+  assertEqual(el.querySelector('h6').textContent, 'Third')
+})
+test('bullet and numbered lists', () => {
+  const el = md('- a\n- b\n\n1. x\n2. y')
+  assertEqual(el.querySelectorAll('ul li').length, 2)
+  assertEqual(el.querySelectorAll('ol li').length, 2)
+})
+test('a fenced code block is shown exactly', () => {
+  const el = md('```\n**not bold** <b>\n  indented\n```')
+  assertEqual(el.querySelector('pre code').textContent, '**not bold** <b>\n  indented')
+  assert(el.querySelector('strong') === null)
+})
+test('lines of a paragraph keep their line breaks', () => {
+  const el = md('one\ntwo')
+  assertEqual(el.querySelectorAll('p br').length, 1)
+})
+test('Windows line endings are handled', () => {
+  const el = md('| a |\r\n|---|\r\n| 1 |')
+  assert(el.querySelector('table') !== null)
+})
+
+suite('v2.5.4 — markdown toggle on textarea fields')
+test('textarea fields have a markdown toggle; other types do not', () => {
+  assert(mkRecordField('n', 'textarea', 'x').querySelector('.x-fld-markdown-toggle') !== null)
+  assert(mkRecordField('n', 'text', 'x').querySelector('.x-fld-markdown-toggle') === null)
+  assert(mkRecordField('n', 'password', 'x').querySelector('.x-fld-markdown-toggle') === null)
+})
+test('the toggle switches between plain text and markdown and back', () => {
+  const raw = '| a |\n|---|\n| **1** |'
+  const el = mkRecordField('note', 'textarea', raw)
+  const valueDiv = el.querySelector('.x-fld-value')
+  const toggle = el.querySelector('.x-fld-markdown-toggle')
+  assert(valueDiv.querySelector('pre') !== null, 'opens as plain text')
+  toggle.click()
+  assert(valueDiv.querySelector('table') !== null, 'rendered after one click')
+  toggle.click()
+  assertEqual(valueDiv.querySelector('pre').textContent, raw, 'plain text again')
+})
+test('the stored value is unaffected by the view', () => {
+  const raw = '# heading\n**x** & <y>'
+  const el = mkRecordField('note', 'textarea', raw)
+  el.querySelector('.x-fld-markdown-toggle').click()
+  const recs = withScratchAccordion((scratch) =>
+    saveRecords(scratch, mkRecord('T', true, '2026-01-01T00:00:00.000Z', el)))
+  assertEqual(recs[0].fields[0].value, raw)
+})
+
+
+// ---------------------------------------------------------------------------
 // Phase 7 — load.js tests
 // loadCallback has heavy DOM dependencies (menuPrefsDlg, records-accordion,
 // about, x-num-records) — full load flow is covered by E2E tests.

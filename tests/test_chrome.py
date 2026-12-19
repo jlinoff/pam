@@ -803,7 +803,8 @@ def test_unknown_field_type_is_kept_and_read_only():
     time.sleep(1)
     _load_then_save(driver, vault)
     status_text = driver.find_element(By.ID, 'status').text
-    assert 'newer version of PAM' in status_text, f'no notice shown: {status_text!r}'
+    assert 'newer field types' in status_text and 'mdtextarea' in status_text, \
+        f'no notice shown: {status_text!r}'
 
     record = driver.find_elements(By.CLASS_NAME, 'accordion-button')[0]
     scroll_and_click(driver, record)
@@ -835,6 +836,67 @@ def test_unknown_field_type_is_kept_and_read_only():
     assert fields['login']['value'] == 'after', 'the known field should be editable'
     assert fields['note'] == {'name': 'note', 'type': 'mdtextarea', 'value': unknown_value}, \
         f'the unknown field changed: {fields["note"]}'
+
+    driver.quit()
+
+
+def test_markdown_toggle_on_note_field():
+    '''
+    E2E: a textarea field opens as plain text, the markdown button shows it
+    rendered (a table here), a second click goes back, and a cell's copy
+    button copies that cell's raw text. Saving is unaffected by the view.
+    '''
+    note = ('Backup codes\n\n| code | used |\n|------|:----:|\n'
+            '| 1111-2222 | no |\n| 3333-4444 | **yes** |')
+    vault = {'meta': {}, 'prefs': {}, 'records': [
+        {'title': 'Markdown', 'active': True, 'created': '2026-01-01T00:00:00.000Z',
+         'fields': [{'name': 'note', 'type': 'textarea', 'value': note}]}]}
+    driver = get_driver()
+    driver.get(URL)
+    time.sleep(1)
+    _load_then_save(driver, vault)
+
+    record = driver.find_elements(By.CLASS_NAME, 'accordion-button')[0]
+    scroll_and_click(driver, record)
+    time.sleep(0.5)
+    value = driver.find_element(
+        By.CSS_SELECTOR, '#records-accordion .x-fld-value[data-fld-type="textarea"]')
+    toggle = driver.find_element(By.CSS_SELECTOR, '#records-accordion .x-fld-markdown-toggle')
+    assert value.find_elements(By.TAG_NAME, 'pre'), 'opens as plain text'
+    assert not value.find_elements(By.TAG_NAME, 'table')
+
+    scroll_and_click(driver, toggle)
+    time.sleep(0.3)
+    cells = value.find_elements(By.CSS_SELECTOR, 'tbody td')
+    assert [c.text.strip() for c in cells] == ['1111-2222', 'no', '3333-4444', 'yes'], \
+        f'unexpected rendering: {[c.text for c in cells]}'
+
+    # Copy one cell. Headless Chrome may refuse clipboard access, so check
+    # what the button asked for rather than reading the clipboard back.
+    driver.execute_script('''
+        window.__copied = null;
+        navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve() };
+    ''')
+    copy_button = cells[2].find_element(By.CLASS_NAME, 'x-md-copy')
+    driver.execute_script('arguments[0].click()', copy_button)
+    time.sleep(0.3)
+    assert driver.execute_script('return window.__copied') == '3333-4444'
+
+    scroll_and_click(driver, toggle)
+    time.sleep(0.3)
+    assert value.find_element(By.TAG_NAME, 'pre').get_attribute('textContent') == note
+
+    scroll_and_click(driver, toggle)  # leave it rendered while saving
+    out = driver.execute_async_script('''
+        const done = arguments[arguments.length - 1];
+        (async () => {
+            const save = await import('./js/save.js');
+            const contents = {prefs: {}, records: []};
+            save.convertInternalDataToJSON(contents, 'now');
+            done(JSON.stringify(contents.records));
+        })();
+    ''')
+    assert json.loads(out)[0]['fields'][0]['value'] == note, 'the view changed the value'
 
     driver.quit()
 

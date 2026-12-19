@@ -5,6 +5,7 @@ import { findRecord } from './record.js'
 import { mkGeneratePasswordDlg } from './password.js'
 import { checkPassword, REJECT, UNDETERMINED } from './breach.js'
 import { VALID_FIELD_TYPES } from './prefs-model.js'
+import { renderMarkdown } from './markdown.js'
 
 // The field keys PAM manages. Any other key on a field is kept as it was
 // loaded and written back on save (see unknownKeysJSON in utils.js).
@@ -59,7 +60,8 @@ export function mkRecordField(name, type, value) {
         fldButtons.push( mkRecordFieldBreachCheckButton(rawValue) )
         break
     case 'textarea':
-        fieldValue = `<pre>${escapeHtml(rawValue)}</pre>` // needed to keep line breaks in HTML
+        fieldValue = textareaPlainHTML(rawValue)
+        fldButtons.push( mkRecordFieldMarkdownToggleButton(rawValue) )
         break
     case 'html':
         if (window.prefs.allowHtmlFieldRendering) {
@@ -131,6 +133,46 @@ export function mkRecordFieldCopyToClipboardButton(raw_value) {
         .xAppend(icon('bi-clipboard', 'copy to clipboard')) // also bi-files
         .xAddEventListener('click', (event) => {
             copyTextToClipboard(value)
+        })
+}
+
+// How a textarea value is shown by default: exactly as stored.
+function textareaPlainHTML(rawValue) {
+    return `<pre>${escapeHtml(rawValue)}</pre>` // <pre> keeps the line breaks
+}
+
+// Make a button that switches a textarea field between its plain text and
+// a markdown rendering of it (see markdown.js), like the eye button on
+// password fields. The switch is display only: it changes nothing in the
+// record, is never saved, and every record opens showing plain text.
+// Copying the field always copies the stored text.
+export function mkRecordFieldMarkdownToggleButton(rawValue) {
+    const value = rawValue
+    return xmk('button')
+        .xClass('btn', 'btn-lg', 'p-0', 'ms-2', 'x-fld-markdown-toggle')
+        .xAttrs({'type': 'button', 'title': 'show as markdown'})
+        .xAppend(icon('bi-markdown', 'show as markdown'))
+        .xAddEventListener('click', (event) => {
+            let row = event.target.xGetParentWithClass('row')
+            let button = event.target.xGetParentWithClass('btn')
+            let valueElement = row.xGet('.x-fld-value')
+            let iconElement = button.xGet('i')
+            if (valueElement.classList.contains('x-md-rendered')) {
+                valueElement.innerHTML = textareaPlainHTML(value)
+                valueElement.classList.remove('x-md-rendered')
+                iconElement.classList.replace('bi-markdown-fill', 'bi-markdown')
+                button.setAttribute('title', 'show as markdown')
+            } else {
+                valueElement.innerHTML = `<div class="x-md">${renderMarkdown(value)}</div>`
+                valueElement.classList.add('x-md-rendered')
+                iconElement.classList.replace('bi-markdown', 'bi-markdown-fill')
+                button.setAttribute('title', 'show as plain text')
+                valueElement.xGetN('.x-md-copy').forEach((cellButton) => {
+                    cellButton.addEventListener('click', () => {
+                        copyTextToClipboard(cellButton.getAttribute('data-md-copy'))
+                    })
+                })
+            }
         })
 }
 

@@ -77,7 +77,7 @@ When PAM is installed as a Progressive Web App (home screen shortcut) on iOS Saf
 - v2.0.3 — default changed from `local` to `session` as a security improvement (SEC-002).
 - v2.0.5 — default reverted to `local` due to PWA reload behaviour causing excessive re-entry friction; `⚠ PASS: LOCAL` badge added as compensating control.
 - v2.0.7 — default changed back to `session`; per-device `pamCacheStrategy` persistence introduced so the user's choice survives reloads without being tied to the PAM file default.
-- v1.3.1 — BUG-002 fixed: password was stored in the wrong storage bucket when the loaded file's `filePassCache` pref differed from the startup default. Manifested as lost password on iOS PWA relaunch when the file specified `local` but the device had no prior `pamCacheStrategy` set.
+- v2.0.9 — BUG-002 fixed: password was stored in the wrong storage bucket when the loaded file's `filePassCache` pref differed from the startup default. Manifested as lost password on iOS PWA relaunch when the file specified `local` but the device had no prior `pamCacheStrategy` set.
 
 **Recommendation:** Use `session` (the default) for most environments. Use `local` only on a trusted personal device where re-entry friction is a genuine concern.
 
@@ -92,7 +92,7 @@ PAM v1.x uses AES-256-CBC with PBKDF2-SHA-256 key derivation. The v1 implementat
 
 Both bugs define the key derivation for all existing v1 files. Fixing them requires a new file format (v2).
 
-**Migration:** v2 format support is planned for PAM v1.3. The migration is non-breaking — v1 files can always be decrypted; users choose when to re-save in v2 format. See `MIGRATION.md` (published with v2.0).
+**Migration:** the v2 format shipped in PAM 2.0.0. PAM 2.0 and later always write v2 and can still decrypt v1 files, so migration is non-breaking: load a v1 file and save it once. See [MIGRATION.md](./docs/MIGRATION.md).
 
 ---
 

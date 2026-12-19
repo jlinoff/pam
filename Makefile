@@ -474,7 +474,54 @@ www/js/version.js: Makefile $(SRC_FILES)
 	@cat -n $@
 
 .PHONY: web
-web: app-help app-version  ## create a web release in pam-www.tar
+# ---------------------------------------------------------------------------
+# Releases
+#
+# A release is the pam-www.tar that `make web` builds and that is deployed
+# by hand to https://jlinoff.github.io/pam/www. The deploy is manual on
+# purpose: only full releases go live, and no stored credential (token or
+# deploy key) exists that could write to the site serving the app.
+#
+# web-guard runs first and refuses to build unless:
+#   1. the working tree is clean (git status --porcelain is empty), so the
+#      tarball is exactly one commit, not local edits on top of it;
+#   2. HEAD carries the tag v$(VERSION), so the version stamped into the
+#      app and help matches the tag, and a forgotten bump or tag is caught.
+# Generated files are gitignored, so building does not dirty the tree.
+#
+# FORCE=1 skips the checks, for a build that will NOT be deployed: a local
+# test build, or CI, which runs `make web FORCE=1` on untagged commits.
+#
+# web also depends on bs: without it a fresh clone produced a tarball with
+# no Bootstrap, and index.html loads it.
+#
+# Release procedure:
+#   1. on a branch: bump VERSION, add docs/release-notes/vX.Y.Z.md; merge
+#   2. git switch main && git pull
+#   3. git tag vX.Y.Z && git push origin vX.Y.Z
+#   4. make all             # clean, build, test, web
+#   5. deploy, replacing rather than extracting over the old copy, so files
+#      removed from the build show up in git status as deletions:
+#        cd <your jlinoff.github.io checkout>
+#        rm -rf pam/www && tar xf <your pam checkout>/pam-www.tar
+#        git add -A pam && git status    # review, then commit and push
+# ---------------------------------------------------------------------------
+.PHONY: web-guard
+web-guard:
+ifeq ($(FORCE),1)
+	@printf '\033[33;1mWARNING: FORCE=1: release checks skipped; do not deploy this build\033[0m\n'
+else
+	@if [ -n "$$(git status --porcelain)" ]; then \
+		printf '\033[31;1mERROR: working tree is not clean; commit or stash first (FORCE=1 for a test build)\033[0m\n'; \
+		git status --short; exit 1; fi
+	@tag="v$$(tr -d ' \n' < VERSION)"; \
+	if ! git tag --points-at HEAD | grep -qx "$$tag"; then \
+		printf '\033[31;1mERROR: HEAD is not tagged %s (from VERSION); tag the release first (FORCE=1 for a test build)\033[0m\n' "$$tag"; \
+		printf '  tags on HEAD: %s\n' "$$(git tag --points-at HEAD | tr '\n' ' ')"; exit 1; fi
+	@printf '\033[32;1mrelease checks passed: clean tree, HEAD is v%s\033[0m\n' "$$(tr -d ' \n' < VERSION)"
+endif
+
+web: web-guard bs app-help app-version  ## create a web release in pam-www.tar (FORCE=1 skips release checks)
 	$(call hdr,"$@")
 	@-rm -rf web pam-www.tar pam
 	mkdir -p web/pam

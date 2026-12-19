@@ -86,5 +86,6 @@ jobs:
       - name: make web
         run: |
           cd pam
-          make web
+          # untagged commit: skip the release checks (see web-guard in the Makefile)
+          make web FORCE=1
           ls -l pam-www.tar

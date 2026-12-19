@@ -60,6 +60,8 @@ the on-line help is generated.
   * [Topics](#topics)
   * [Fields](#fields)
     * [Field Types](#field-types)
+    * [Markdown View](#markdown-view)
+    * [Fields from a Newer Version](#fields-from-a-newer-version)
     * [Custom Fields](#custom-fields)
   * [Password Fields](#password-fields)
     * [Cryptic Passwords](#cryptic-passwords)
@@ -924,7 +926,7 @@ can search the web for more details about
 | password | A secret text string that is normally displayed as asterisks (`****`) with an eye (<img src="www/icons/blue/eye.svg" height="32" width="32" alt="eye"/>) button that can be clicked or tapped to show the value. |
 | phone | A phone number text string. Use it if you _only_ want to accept a phone number value.  A typical usage might be a mobile phone number. |
 | text | A string, like a name or keyword. You can use this for any text but it is especially useful when a field can be multiple types like an email or a name. A typical usage might be a login name where the value might be a name like "wiley" or an email like "wcoyote@acme.io" or a number like "12345678". |
-| textarea | A multi-line text box. A typical usage might be a note or a list of recipe ingredients. |
+| textarea | A multi-line text box. A typical usage might be a note or a list of recipe ingredients. It is shown exactly as typed, and a markdown button can show it formatted instead (see [Markdown View](#markdown-view)). |
 | url | A text string that is a uniform resource locator (URL). Use it if you _only_ want to accept a URL value. A typical usage might be the path to an account like `https://google.com` |
 | username | A username. This may be slightly different than a login because a login could be an email address but, in general, it probably makes more sense to user `login` rather than `username`. |
 
@@ -933,6 +935,71 @@ taken directly from input element description
 [here](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input),
 the separate textarea element is described
 [here](https://developer.mozilla.org/en-US/docs/Web/API/HTMLTextAreaElement).
+
+Whatever the type, PAM stores and shows field values, field names and
+record titles exactly as typed. Characters such as `&`, `<` and `>` are
+ordinary text: they are never treated as HTML, except in an _"html"_
+field when [Allow HTML Field Rendering](#allow-html-field-rendering) is
+on.
+
+### Markdown View
+
+Every _"textarea"_ field has a markdown button (**M&darr;**) next to its
+copy button. It works like the eye button on a password field: click or
+tap it once to see the note formatted as markdown, and again to go back
+to the plain text.
+
+The button only changes how the note looks. It does not change the
+record, it is not saved, and every record opens showing the plain text.
+The field's copy button always copies the plain text as stored. Notes
+are still plain text in the file, so older versions of PAM and the
+command-line tools see exactly what you typed.
+
+Markdown is most useful for small tables, such as backup codes:
+
+```
+| code      | used |
+|-----------|:----:|
+| 1111-2222 | no   |
+| 3333-4444 | yes  |
+```
+
+In the formatted view each table cell has its own small copy button, so
+one code can be copied without selecting it by hand.
+
+PAM formats only a small part of markdown:
+
+| Markdown | Example |
+| -------- | ------- |
+| Tables | cells separated by vertical bars (&#124;), with a line of dashes (`---`) under the header row; `:--`, `:-:` and `--:` align a column left, centre or right; a backslash before a bar (&#92;&#124;) puts the bar inside the cell |
+| Headings | `# Heading` to `###### Heading` |
+| Lists | lines starting with `-`, `*` or `+`, or with `1.` or `1)`; one level only |
+| Emphasis | `**bold**`, `*italic*`, `~~strikethrough~~` |
+| Code | `` `inline code` `` and blocks between lines of three backquotes |
+| Line breaks | a single line break is kept |
+
+Everything else is shown as plain text. In particular PAM does not
+format HTML, images or links. Images are left out on purpose: a picture
+loaded from a web site would tell that site when you looked at the
+record. Links are left out because a password manager should not turn
+note text into places to click; use a _"url"_ field for a link.
+
+### Fields from a Newer Version
+
+A records file saved by a newer version of PAM may contain a field type
+that this version does not know. PAM shows such a field exactly as
+stored, line breaks included, and saves it back unchanged. It cannot be
+edited in this version: in the edit dialogue it is read-only, with a
+tooltip explaining why. The other fields in the record can still be
+edited, and the field can still be deleted.
+
+When a file contains such fields, the status line at the bottom of the
+window names their types, and the [About](#about) dialogue repeats the
+message.
+
+Records and fields can also carry extra information written by a newer
+version of PAM, or added by hand when editing a plaintext export. PAM
+keeps it and writes it back unchanged when the file is saved.
 
 
 ### Custom Fields

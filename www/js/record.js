@@ -332,6 +332,7 @@ function menuCloneDlg(title, active, created) {
                                                  let msg = container.getAttribute('data-check-failed')
                                                  alert(`ERROR: ${msg}\nCANNOT SAVE RECORD`)
                                                  container.removeAttribute('data-check-failed')
+                                                 focusMissingTitle(container)
                                                  return false
                                              } else {
                                                  let newTitle = container.xGet('.x-record-title').value.trim()
@@ -370,6 +371,16 @@ export function cleanRecordEditDlg(event) {
     xgetn('.x-new-rec-fld').forEach((n) => {n.remove()})
 }
 
+// After a failed save, put the cursor in the title field if the title
+// is what is missing. Nothing else in the dialogue is touched.
+// container - the dialogue's .container element
+export function focusMissingTitle(container) {
+    let titleElem = container.xGet('.x-record-title')
+    if (!!titleElem && !titleElem.value.trim()) {
+        titleElem.focus()
+    }
+}
+
 // check the record edit dialogue before saving.
 // event - event listener event
 export function checkRecordEditDlg(event, allowCloneTitle) {
@@ -380,9 +391,10 @@ export function checkRecordEditDlg(event, allowCloneTitle) {
     let container = event.xGet('.container')
     let title = container.xGet('.x-record-title').value.trim()
     clog(`title: ${title}`)
-    // allowCloneTitle is true when we know that the old record will be
-    // removed so duplicates are okay
-    if (!title && !allowCloneTitle) {
+    // A blank title is never valid. allowCloneTitle only relaxes the
+    // duplicate check below; it used to skip this check too, so the Edit
+    // dialogue could save a record whose title had been erased.
+    if (!title) {
         // note: could use an attribute here to store error messages
         clog('WARNING: undefined record title')
         container.xAttr('data-check-failed', 'undefined record title')
@@ -522,6 +534,7 @@ function editRecordDlg(title) {
                                                  let msg = container.getAttribute('data-check-failed')
                                                  alert(`ERROR: ${msg}\nCANNOT SAVE RECORD`)
                                                  container.removeAttribute('data-check-failed')
+                                                 focusMissingTitle(container)
                                                  return false
                                              } else {
                                                  let newTitle = container.xGet('.x-record-title').value.trim()

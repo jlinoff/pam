@@ -557,6 +557,106 @@ def test_record_create_and_delete():
     driver.quit()
 
 
+def test_new_record_missing_title_keeps_values():
+    '''
+    E2E: a failed save must not throw away what the user typed.
+
+    Regression test for the v2.5.3 bug where filling in every default field
+    but forgetting the title, then clicking Save, reported the missing title
+    and also reset the dialogue's fields, clearing every value. The dialogue
+    must stay open with all values intact and the cursor in the title field.
+    '''
+    driver = get_driver()
+    driver.get(URL)
+    time.sleep(1)
+
+    dlg = choose_menu_option(driver, 'New Record')
+    title_input = dlg.find_element(By.CSS_SELECTOR, 'input[placeholder="Record Title"]')
+    title_input.clear()
+
+    # Fill every default field with a value its type accepts.
+    samples = {
+        'url': 'https://example.com',
+        'password': 'Kept-After-Failed-Save-42',
+        'textarea': 'line one\nline two',
+    }
+    value_elems = dlg.find_elements(By.CSS_SELECTOR, '.x-new-rec-fld .x-fld-value')
+    assert value_elems, 'the New Record dialogue should have default fields'
+    expected = []
+    for i, elem in enumerate(value_elems):
+        value = samples.get(elem.get_attribute('data-fld-type'), f'value-{i}')
+        elem.clear()
+        elem.send_keys(value)
+        expected.append(elem.get_attribute('value'))
+
+    save_button = dlg.find_element(By.CLASS_NAME, 'x-fld-record-save')
+    scroll_and_click(driver, save_button)
+    time.sleep(0.5)
+    alert = driver.switch_to.alert
+    assert 'title' in alert.text, f'unexpected validation message: {alert.text}'
+    alert.accept()
+    time.sleep(0.5)
+
+    assert dlg.is_displayed(), 'the dialogue should stay open after a failed save'
+    value_elems = dlg.find_elements(By.CSS_SELECTOR, '.x-new-rec-fld .x-fld-value')
+    actual = [elem.get_attribute('value') for elem in value_elems]
+    assert actual == expected, f'field values changed after a failed save: {actual}'
+    focused = driver.switch_to.active_element
+    assert focused.get_attribute('placeholder') == 'Record Title', \
+        'the cursor should be in the empty title field'
+
+    # Now supply the title: the same values must save.
+    title_input.send_keys('Missing Title Regression')
+    scroll_and_click(driver, save_button)
+    time.sleep(1)
+    titles = [r.text for r in driver.find_elements(By.CLASS_NAME, 'accordion-button')]
+    assert any('Missing Title Regression' in t for t in titles), \
+        f'record not saved after adding the title: {titles}'
+
+    driver.quit()
+
+
+def test_edit_record_blank_title_rejected():
+    '''
+    E2E: the Edit dialogue must not save a record whose title was erased.
+
+    Regression test: before v2.5.4 the blank-title check was skipped in the
+    Edit dialogue (it shared a flag with the duplicate-title check), so
+    clearing the title and clicking Save produced a record with no title.
+    '''
+    driver = get_driver()
+    driver.get(URL)
+    time.sleep(1)
+    load_example_records(driver)
+    time.sleep(1)
+
+    record = driver.find_elements(By.CLASS_NAME, 'accordion-button')[0]
+    original_title = record.text
+    scroll_and_click(driver, record)
+    time.sleep(0.5)
+    edit_button = next(b for b in driver.find_elements(
+        By.CSS_SELECTOR, 'button[title="edit this record"]') if b.is_displayed())
+    scroll_and_click(driver, edit_button)
+    time.sleep(1)
+
+    dlg = driver.find_element(By.ID, 'editRecordDlg')
+    dlg.find_element(By.CLASS_NAME, 'x-record-title').clear()
+    scroll_and_click(driver, dlg.find_element(By.CLASS_NAME, 'x-fld-record-save'))
+    time.sleep(0.5)
+    alert = driver.switch_to.alert
+    assert 'title' in alert.text, f'unexpected validation message: {alert.text}'
+    alert.accept()
+    time.sleep(0.5)
+
+    assert dlg.is_displayed(), 'the dialogue should stay open after a failed save'
+    titles = [b.get_attribute('innerHTML').strip()
+              for b in driver.find_elements(By.CLASS_NAME, 'accordion-button')]
+    assert '' not in titles, 'a record with a blank title was saved'
+    assert original_title in titles, 'the original record should be untouched'
+
+    driver.quit()
+
+
 # Facebook's password in www/examples/example.txt. Instagram shares it
 # deliberately, so the example vault demonstrates the reuse report. If the
 # example data changes this value the reuse assertions below fail loudly

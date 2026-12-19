@@ -5,6 +5,7 @@ import { icon, clog, hide, show, mkPopupModalDlgButton, mkPopupModalDlg } from '
 import { checkRecordEditDlg,
          clearRecords,
          cleanRecordEditDlg,
+         focusMissingTitle,
          insertRecord,
          saveRecordEditDlg } from './record.js'
 import { mkRecordEditDlg } from './field.js'
@@ -269,7 +270,11 @@ export function menuNewDlg() {
                                                  let msg = container.getAttribute('data-check-failed')
                                                  alert(`ERROR: ${msg}\nCANNOT SAVE RECORD`)
                                                  container.removeAttribute('data-check-failed')
-                                                 addDefaultRecordFields()
+                                                 // Keep everything the user entered: the dialog
+                                                 // stays open so the problem can be fixed in place.
+                                                 // (Resetting the default fields here used to wipe
+                                                 // every value when only the title was missing.)
+                                                 focusMissingTitle(container)
                                                  return false
                                              } else {
                                                  let active = true

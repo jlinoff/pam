@@ -102,7 +102,7 @@ function mkRawEditPage() {
                         let ta = document.getElementById('x-edit-raw-data-textarea')
                         ta.focus()
                         copyTextToClipboard(ta.value)
-                        statusBlip(`${ta.value} bytes copied to the clipboard`)
+                        statusBlip(`${ta.value.length} bytes copied to the clipboard`)
                     }),
             ),
             xmk('div').xStyle({'height': '80px'}) // for scrolling over footer

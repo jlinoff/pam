@@ -677,7 +677,7 @@ changing your mind is free.
 
 ### PAM vs mainstream password managers
 
-_Analysis: April 2026. Compared against Bitwarden and 1Password as representative mainstream alternatives._
+_Analysis: April 2026 (text-records row updated December 2026). Compared against Bitwarden and 1Password as representative mainstream alternatives._
 
 **TL;DR — direct most users to a mainstream product like [Bitwarden](https://bitwarden.com).** PAM has no browser autofill, which is a dealbreaker for everyday web login use. It excels as a flexible encrypted notebook for non-password data (medication lists, account numbers, notes, recipes) and for users who want zero cloud dependency.
 

@@ -964,8 +964,16 @@ Markdown is most useful for small tables, such as backup codes:
 | 3333-4444 | yes  |
 ```
 
-In the formatted view each table cell has its own small copy button, so
-one code can be copied without selecting it by hand.
+In the formatted view each table cell has its own small copy button.
+Notes often hold several values that are each used on their own, such
+as backup codes, account numbers, or security questions and answers,
+and selecting one cell by hand in a table is fiddly, especially on a
+touch screen, where the selection tends to grab the whole row or stop
+at a dash. The button copies exactly that cell's stored text (including
+any markdown in it, such as `**`), with no stray spaces. The buttons
+are drawn faintly so they do not crowd the values; they brighten when
+the pointer is over the cell, and on touch screens they can be tapped
+as they are.
 
 PAM formats only a small part of markdown:
 
@@ -2552,9 +2560,21 @@ independently of the PAM file.
 
 Enable editing of the raw internal JSON data. This is not recommended
 unless you really know what you are doing because it can permanently
-destroy the data in an unrecoverable way. It also disables the
-password protected preferences which allows anything to be modified or
+destroy the data in an unrecoverable way. It also bypasses the
+password protected preferences, which allows anything to be modified or
 inspected.
+
+When `Raw JSON Editing` is enabled this icon appears at the bottom
+of the window:
+<img src="www/icons/blue/filetype-json.svg" height="32" width="32" alt="raw JSON edit icon"/>.
+Clicking it shows the JSON representation of all the records and
+preferences, which can be edited directly. **Save** replaces the
+records and preferences in the window with the edited JSON; **Close**
+discards the edits. Neither writes a file: use **Save File** as usual
+to keep the result.
+
+This is not a safe operation. Leave it disabled under normal
+operating conditions.
 
 
 ### Record Fields Preferences

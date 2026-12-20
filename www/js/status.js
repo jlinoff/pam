@@ -1,14 +1,19 @@
 // status messages
-import { xget } from './lib.js'
+import { xget, xmk } from './lib.js'
 import { clog } from './utils.js'
 
 var STATUS_TIMEOUT = 1500
-var STATUS_ICON = '<i class="bi bi-exclamation-octagon"></i>'
 
 // Report a status message.
+// The message is shown as text, never as HTML: messages can include text
+// from the page or from a file (a file name, a field type), and markup in
+// it must not be interpreted. Flagged by CodeQL as "DOM text reinterpreted
+// as HTML" when it used innerHTML.
 export function status(msg) {
     let e = xget('#status')
-    e.innerHTML = STATUS_ICON + '&nbsp;' + msg
+    e.replaceChildren(
+        xmk('i').xClass('bi', 'bi-exclamation-octagon'),
+        document.createTextNode('\u00a0' + msg))
     clog(msg)
 }
 

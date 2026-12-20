@@ -367,6 +367,12 @@ test('status() includes the icon', () => {
   assert(statusEl.innerHTML.includes('<i '), 'status element should include icon markup')
 })
 
+test('status() shows the message as text, not HTML', () => {
+  status('<b>bold</b> & "file<name>"')
+  assert(statusEl.querySelector('b') === null, 'markup in a message must not create elements')
+  assert(statusEl.textContent.includes('<b>bold</b> & "file<name>"'), 'shown literally')
+})
+
 suite('status.js — statusBlip()')
 test('statusBlip() sets content immediately', () => {
   statusBlip('blip message')

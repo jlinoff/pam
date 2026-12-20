@@ -13,7 +13,15 @@ export function status(msg) {
 }
 
 // Report a status message for 1.5s, then clear it.
+// Only this message is cleared: if another message has replaced it in the
+// meantime (for example a lasting notice set by status()), that one stays.
 export function statusBlip(msg) {
     status(msg)
-    setTimeout(() => {xget('#status').innerHTML = '&nbsp;'}, window.prefs.statusMsgDurationMS)
+    let shown = xget('#status').innerHTML
+    setTimeout(() => {
+        let e = xget('#status')
+        if (e.innerHTML === shown) {
+            e.innerHTML = '&nbsp;'
+        }
+    }, window.prefs.statusMsgDurationMS)
 }

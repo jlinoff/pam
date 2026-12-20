@@ -1,14 +1,37 @@
 // record fields
 import { xmk } from './lib.js'
-import { icon, isURL, mkDraggableRow, sortDictByKey, copyTextToClipboard } from './utils.js'
+import { icon, isURL, mkDraggableRow, sortDictByKey, copyTextToClipboard, escapeHtml } from './utils.js'
 import { findRecord } from './record.js'
 import { mkGeneratePasswordDlg } from './password.js'
 import { checkPassword, REJECT, UNDETERMINED } from './breach.js'
+import { VALID_FIELD_TYPES } from './prefs-model.js'
+import { renderMarkdown } from './markdown.js'
+
+// The field keys PAM manages. Any other key on a field is kept as it was
+// loaded and written back on save (see unknownKeysJSON in utils.js).
+export const FIELD_KEYS = ['name', 'type', 'value']
+
+// Attach a field's unknown keys (JSON from unknownKeysJSON) to the element
+// that carries its data: the value div of a record field, or the row of an
+// edit dialogue field. Returns the element for chaining.
+export function setFieldUnknownKeys(elem, json) {
+    if (json) {
+        let target = elem.classList.contains('x-new-rec-fld') ? elem : elem.xGet('.x-fld-value')
+        target.setAttribute('data-fld-unknown-keys', json)
+    }
+    return elem
+}
 
 // Make record field with the name, type and value.
+//
+// fieldValue is the HTML shown on screen. rawValue is the stored value, kept
+// verbatim in data-fld-raw-value for every type; saving, editing, printing
+// and searching read it from there. User text is escaped before it goes into
+// fieldValue: it is data, never markup (the html type with
+// allowHtmlFieldRendering on is the one deliberate exception).
 export function mkRecordField(name, type, value) {
     let rawValue = value
-    let fieldValue = rawValue // is modified for display by password, textarea and url
+    let fieldValue = escapeHtml(rawValue) // is modified for display by password, textarea and url
 
     // copy to clipboard button for all fields.
     let fldButtons = []
@@ -17,13 +40,13 @@ export function mkRecordField(name, type, value) {
     switch (type) {
     case 'url':
         if (isURL(rawValue)) {
-            fieldValue = `<a href="${rawValue}" target="_blank">${rawValue}</a>`
+            fieldValue = `<a href="${escapeHtml(rawValue)}" target="_blank">${escapeHtml(rawValue)}</a>`
         }
         break
     case 'password':
         // show/hide button for password fields
         fieldValue = '*'.repeat(value.length)  // emulate the **** for password fields
-        fldButtons.push( mkRecordFieldPasswordShowHideButton(rawValue, fieldValue) )
+        fldButtons.push( mkRecordFieldPasswordShowHideButton(escapeHtml(rawValue), fieldValue) )
         // Always built, shown only when the preference is set.
         //
         // The first version created the button conditionally, which read
@@ -37,25 +60,28 @@ export function mkRecordField(name, type, value) {
         fldButtons.push( mkRecordFieldBreachCheckButton(rawValue) )
         break
     case 'textarea':
-        fieldValue = `<pre>${rawValue}</pre>` // needed to keep line breaks in HTML
+        fieldValue = textareaPlainHTML(rawValue)
+        fldButtons.push( mkRecordFieldMarkdownToggleButton(rawValue) )
         break
     case 'html':
         if (window.prefs.allowHtmlFieldRendering) {
             fieldValue = rawValue // render as live HTML (SEC-001: only when explicitly enabled)
         } else {
             // Default: render as escaped plain text with </> badge (SEC-001)
-            let escaped = rawValue
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
+            let escaped = escapeHtml(rawValue)
             fieldValue = '<span class="badge bg-secondary me-1 x-html-disabled-badge" title="HTML rendering disabled (SEC-001)">&lt;/&gt;</span>' + escaped
         }
         break
-    case 'number':
-        // HTML number input — display raw value as plain text with clipboard button.
-        // Edit mode already uses <input type="number"> via mkRecordEditField.
-        break
     default:
+        // Every other known type (text, email, number, ...) is plain text
+        // with a clipboard button, already escaped above. Edit mode uses the
+        // matching <input type="..."> via mkRecordEditField.
+        if (!VALID_FIELD_TYPES.hasOwnProperty(type)) {
+            // A type this version of PAM does not know, most likely written
+            // by a newer version. Show it exactly as stored, line breaks
+            // included, rather than guessing at a format.
+            fieldValue = `<pre>${escapeHtml(rawValue)}</pre>`
+        }
         break
     }
     fldButtons.push(copyToClipboardButton) // copy to clipboard is the rightmost button
@@ -77,7 +103,7 @@ function mkRecordFldElement(name, type, fieldValue, rawValue, ...buttons) {
                     xmk('div')
                     //.xClass('border', 'fst-italic', 'x-fld-name')
                         .xClass('x-fld-name', 'overflow-auto', 'text-secondary')
-                        .xInnerHTML(name),
+                        .xTextContent(name),
                 ),
             xmk('div')
                 //.xClass('col-12', 'col-sm-7', 'text-start').xAppend(
@@ -107,6 +133,46 @@ export function mkRecordFieldCopyToClipboardButton(raw_value) {
         .xAppend(icon('bi-clipboard', 'copy to clipboard')) // also bi-files
         .xAddEventListener('click', (event) => {
             copyTextToClipboard(value)
+        })
+}
+
+// How a textarea value is shown by default: exactly as stored.
+function textareaPlainHTML(rawValue) {
+    return `<pre>${escapeHtml(rawValue)}</pre>` // <pre> keeps the line breaks
+}
+
+// Make a button that switches a textarea field between its plain text and
+// a markdown rendering of it (see markdown.js), like the eye button on
+// password fields. The switch is display only: it changes nothing in the
+// record, is never saved, and every record opens showing plain text.
+// Copying the field always copies the stored text.
+export function mkRecordFieldMarkdownToggleButton(rawValue) {
+    const value = rawValue
+    return xmk('button')
+        .xClass('btn', 'btn-lg', 'p-0', 'ms-2', 'x-fld-markdown-toggle')
+        .xAttrs({'type': 'button', 'title': 'show as markdown'})
+        .xAppend(icon('bi-markdown', 'show as markdown'))
+        .xAddEventListener('click', (event) => {
+            let row = event.target.xGetParentWithClass('row')
+            let button = event.target.xGetParentWithClass('btn')
+            let valueElement = row.xGet('.x-fld-value')
+            let iconElement = button.xGet('i')
+            if (valueElement.classList.contains('x-md-rendered')) {
+                valueElement.innerHTML = textareaPlainHTML(value)
+                valueElement.classList.remove('x-md-rendered')
+                iconElement.classList.replace('bi-markdown-fill', 'bi-markdown')
+                button.setAttribute('title', 'show as markdown')
+            } else {
+                valueElement.innerHTML = `<div class="x-md">${renderMarkdown(value)}</div>`
+                valueElement.classList.add('x-md-rendered')
+                iconElement.classList.replace('bi-markdown', 'bi-markdown-fill')
+                button.setAttribute('title', 'show as plain text')
+                valueElement.xGetN('.x-md-copy').forEach((cellButton) => {
+                    cellButton.addEventListener('click', () => {
+                        copyTextToClipboard(cellButton.getAttribute('data-md-copy'))
+                    })
+                })
+            }
         })
 }
 
@@ -252,29 +318,29 @@ function mkRecordFieldNameListItems(nameTypeMap) {
 }
 
 // Make a record field based on the type that can be moved up or down.
-export function mkRecordEditField(name, type, container, value) {
+// keepName - true when copying an existing record's fields into the Edit or
+//            Clone dialogue: the stored name is used as is. Otherwise (a
+//            new field) the name is made unique within the dialogue.
+export function mkRecordEditField(name, type, container, value, keepName) {
     let drag = '<i class="bi bi-grip-vertical"></i>'
 
-    // See if name was already used, if so, append a number to the name to make it unique.
-    let names = container.xGetN('.x-fld-name')
-    let dups = {} // make sure it is not renamed to something that already exists
-    names.forEach( (n) => {
-        if (n.value.includes(name)) {
-            let pos = n.value.search(/\d/);
-            if (pos < 0) {
-                name = name + '1'
-            } else {
-                let base = n.value.slice(0, pos)
-                let num = parseInt(n.value.slice(pos)) + 1
-                name = base + num  // make a unique name
-                while (name in dups) { // make sure it is really unique
-                    num++
-                    name = base + num
-                }
-                dups[name] = num // cache 'em to avoid duplicates
+    // A new field whose name is already in use gets a number appended:
+    // password, password1, password2, ... Only an exact match counts.
+    // Before v2.5.4 this used a substring match and also ran when copying
+    // an existing record into the Edit dialogue, so saving an unchanged
+    // record renamed "note" to "note1" when it also had "notes", and a
+    // second "url" field to "url1".
+    if (!keepName) {
+        let used = new Set(Array.from(container.xGetN('.x-fld-name'), (n) => n.value))
+        if (used.has(name)) {
+            let base = name.replace(/\d+$/, '')
+            let num = 1
+            while (used.has(base + num)) {
+                num++
             }
+            name = base + num
         }
-    })
+    }
 
     // define the the value input element
     if (!value) {
@@ -310,6 +376,23 @@ export function mkRecordEditField(name, type, container, value) {
         // password length element
         let len = value ? value.length : 0
         passwordLength = xmk('span').xClass('x-fld-value-length', 'ms-3').xInnerHTML(len)
+    } else if ( !VALID_FIELD_TYPES.hasOwnProperty(type) ) {
+        // A type this version does not know, most likely written by a newer
+        // version of PAM. There is no editor for it here, and guessing one
+        // could damage it (an unknown <input type> becomes a one-line text
+        // box, which drops line breaks). It is shown read-only and saved
+        // exactly as loaded, from data-fld-raw-value, never from the
+        // textarea (which would normalise line endings).
+        let e = xmk('textarea')
+            .xAttrs({
+                'readonly': 'readonly',
+                'data-fld-read-only': 'true',
+                'data-fld-raw-value': value,
+                'title': `"${type}" fields come from a newer version of PAM. ` +
+                         'This version keeps the value unchanged but cannot edit it.',
+            })
+        e.value = value
+        inputs.push(e)
     } else {
         let e = xmk('input').xAttrs({'type': type, 'value': value})
         inputs.push(e)
@@ -508,7 +591,7 @@ export function mkRecordEditField(name, type, container, value) {
                     .xClass('float-none', 'w-auto', 'fs-5', 'px-2')
                     .xStyle({cursor: 'grab'})
                     .xAttrs({'title': 'field name draggable'})
-                    .xInnerHTML(`${drag} ${name}`),
+                    .xInnerHTML(`${drag} ${escapeHtml(name)}`),
                 editableFieldName,
                 editableFieldValue,
             ),
@@ -574,31 +657,17 @@ export function copyRecordFieldsToEditDlg(title, body, clone) {
         if (!nameDiv) {
             continue // button row
         }
-        let name = nameDiv.innerHTML
+        let name = nameDiv.textContent
         let valueDiv = row.xGet('.x-fld-value')
-        let value = valueDiv.innerHTML
+        let value = valueDiv.getAttribute('data-fld-raw-value')  // set for every type
         let type = valueDiv.getAttribute('data-fld-type')
-        switch (type) {
-        case 'html':
-        case 'password':
-        case 'textarea':
-        case 'url':
-            // If the data-fld-raw-value is set use it, if not
-            // then use the value because we can be sure that it
-            // is not "hidden".
-            if (valueDiv.hasAttribute('data-fld-raw-value')) {
-                value = valueDiv.getAttribute('data-fld-raw-value')
-            } else {
-                value = valueDiv.getAttribute('value')
-            }
-            break
-        default:
-            break
-        }
         if (clone && !window.prefs.cloneFieldValues) {
             value = ''
         }
-        let fld = mkRecordEditField(name, type, body, value)
+        let fld = mkRecordEditField(name, type, body, value, true)
+        // Keys this version does not manage travel with the row, so they
+        // survive the edit whatever happens to the row's position.
+        setFieldUnknownKeys(fld, valueDiv.getAttribute('data-fld-unknown-keys'))
         body.xAppend(fld)
     }
 }

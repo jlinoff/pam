@@ -1,11 +1,56 @@
 import { xmk, xgetn } from './lib.js'
 import { icon, clog, isURL, mkid,  mkPopupModalDlg, mkPopupModalDlgButton } from './utils.js'
-import { copyRecordFieldsToEditDlg, mkRecordEditDlg, mkRecordField } from './field.js'
+import { copyRecordFieldsToEditDlg, mkRecordEditDlg, mkRecordField, setFieldUnknownKeys } from './field.js'
 import { searchRecords } from './search.js'
 import { clearAbout } from './about.js'
 import { scheduleVaultStatsRefresh } from './vault-ui.js'
 
-let INACTIVE = '<small>*INACTIVE*</small>&nbsp;'
+// Records keep their title in the accordion button's data-title attribute.
+// The button's visible contents are display only: the title as plain text,
+// preceded by an *INACTIVE* marker element when the record is inactive.
+// Code that needs the title must call getRecordTitle(), never read
+// innerHTML: before v2.5.4 the title was read back as HTML, so saving
+// changed "R&D" to "R&amp;D" and wrote the inactive marker into the
+// saved title.
+const INACTIVE_MARKER_CLASS = 'x-inactive-marker'
+
+// The record keys PAM manages. Any other key on a record is kept as it was
+// loaded and written back on save (see unknownKeysJSON in utils.js).
+export const RECORD_KEYS = ['title', 'active', 'created', 'fields']
+
+// Attach a record's unknown keys (JSON from unknownKeysJSON) to its
+// accordion item. Returns the item for chaining.
+export function setRecordUnknownKeys(item, json) {
+    if (json) {
+        item.xGet('.accordion-button').setAttribute('data-unknown-keys', json)
+    }
+    return item
+}
+
+// The unknown keys of a record, as JSON, or null.
+export function getRecordUnknownKeys(item) {
+    return item.xGet('.accordion-button').getAttribute('data-unknown-keys')
+}
+
+// The title of the record that owns this accordion button.
+export function getRecordTitle(button) {
+    if (button.hasAttribute('data-title')) {
+        return button.getAttribute('data-title')
+    }
+    return button.textContent  // not expected: every record sets data-title
+}
+
+// Show the title as text, with the inactive marker when needed.
+function renderRecordTitle(button, active) {
+    let title = getRecordTitle(button)
+    button.replaceChildren()
+    if (!active) {
+        button.xAppend(
+            xmk('small').xClass(INACTIVE_MARKER_CLASS).xTextContent('*INACTIVE*'),
+            document.createTextNode('\u00a0'))
+    }
+    button.append(document.createTextNode(title))
+}
 
 // find record by title.
 // it does a case insensitive O(N) lookup so "Xyx" will be equal "xyz".
@@ -17,7 +62,7 @@ export function findRecord(title) {
     for (let i=0; i<accordionItems.length; i++) {
         let accordionItem = accordionItems[i]
         let button = accordionItem.xGet('.accordion-button')
-        let valueNormalized = button.innerHTML.trim().toLowerCase()
+        let valueNormalized = getRecordTitle(button).trim().toLowerCase()
         if (valueNormalized === titleNormalized ) {
             return accordionItem
         }
@@ -57,7 +102,7 @@ export function findRecordAfter(title) {
     for (let i=0; i<records.length; i++) {
         let record = records[i]
         let button = record.xGet('.accordion-button')
-        let valueNormalized = button.innerHTML.trim().toLowerCase()
+        let valueNormalized = getRecordTitle(button).trim().toLowerCase()
         if (valueNormalized > titleNormalized ) {
             return record // insertbefore
         }
@@ -151,20 +196,15 @@ export function mkRecord(title, active, created, ...recordFields) {
             if (event.target.checked) {
                 let item = event.target.xGetParentWithClass('accordion-item')
                 let button = item.xGet('.accordion-button')
-                let titleElem = item.getElementsByClassName('accordion-button')[0]
-                let title = titleElem.innerHTML
-                titleElem.innerHTML = title.replace(INACTIVE, '')
                 button.setAttribute('x-active', 'true')
+                renderRecordTitle(button, true)
                 searchRecords() // refresh
                 scheduleVaultStatsRefresh() // active/inactive changes both
             } else {
                 let item = event.target.xGetParentWithClass('accordion-item')
                 let button = item.xGet('.accordion-button')
-                let titleElem = item.getElementsByClassName('accordion-button')[0]
-                let title = titleElem.innerHTML
-                titleElem.innerHTML = title.replace(INACTIVE, '')
-                titleElem.innerHTML = INACTIVE + title
                 button.setAttribute('x-active', 'false')
+                renderRecordTitle(button, false)
                 searchRecords() // refresh
                 // Deactivating changes the reuse report (a retired credential
                 // is excluded when hideInactiveRecords is set) and moves the
@@ -197,7 +237,7 @@ export function mkRecord(title, active, created, ...recordFields) {
             xmk('span').xInnerHTML('&nbsp;Delete'))
         .xAddEventListener('click', (event) => {
             let ai = event.target.xGetParentWithClass('accordion-item')
-            let title = ai.xGet('.accordion-button').innerHTML
+            let title = getRecordTitle(ai.xGet('.accordion-button'))
             // UX-002: require confirmation before deleting
             if (!confirm(`Delete record "${title}"?\nThis cannot be undone.`)) {
                 return
@@ -251,20 +291,23 @@ export function mkRecord(title, active, created, ...recordFields) {
             myModal.show()
         })
 
+    let titleButton = xmk('button').xClass('accordion-button', 'fs-4', 'collapsed')
+        .xAttrs({
+            'type': 'button',
+            'data-bs-toggle': 'collapse',
+            'data-bs-target': '#' + rid2,
+            'aria-expanded': 'false',
+            'aria-controls': rid2,
+            'x-active': active.toString(),
+            'x-created': created,
+            'data-title': title,
+        })
+    renderRecordTitle(titleButton, active)
+
     return xmk('div').xAppend(
         xmk('div').xClass('accordion-item').xAppend(
             xmk('div').xId(rid1).xClass('accordion-header').xAppend(
-                xmk('button').xClass('accordion-button', 'fs-4', 'collapsed')
-                    .xAttrs({
-                        'type': 'button',
-                        'data-bs-toggle': 'collapse',
-                        'data-bs-target': '#' + rid2,
-                        'aria-expanded': 'false',
-                        'aria-controls': rid2,
-                        'x-active': active.toString(),
-                        'x-created': created,
-                    })
-                    .xInnerHTML(title)
+                titleButton
             ),
             xmk('div').xId(rid2)
                 .xAttrs({
@@ -332,11 +375,14 @@ function menuCloneDlg(title, active, created) {
                                                  let msg = container.getAttribute('data-check-failed')
                                                  alert(`ERROR: ${msg}\nCANNOT SAVE RECORD`)
                                                  container.removeAttribute('data-check-failed')
+                                                 focusMissingTitle(container)
                                                  return false
                                              } else {
                                                  let newTitle = container.xGet('.x-record-title').value.trim()
                                                  // do not delete the old record!
-                                                 saveRecordEditDlg(event, active, created)
+                                                 let src = findRecord(title)
+                                                 saveRecordEditDlg(event, active, created,
+                                                                   src ? getRecordUnknownKeys(src) : null)
                                                  cleanRecordEditDlg(event)
                                                  searchRecords() // refresh
                                                  return true
@@ -370,6 +416,16 @@ export function cleanRecordEditDlg(event) {
     xgetn('.x-new-rec-fld').forEach((n) => {n.remove()})
 }
 
+// After a failed save, put the cursor in the title field if the title
+// is what is missing. Nothing else in the dialogue is touched.
+// container - the dialogue's .container element
+export function focusMissingTitle(container) {
+    let titleElem = container.xGet('.x-record-title')
+    if (!!titleElem && !titleElem.value.trim()) {
+        titleElem.focus()
+    }
+}
+
 // check the record edit dialogue before saving.
 // event - event listener event
 export function checkRecordEditDlg(event, allowCloneTitle) {
@@ -380,9 +436,10 @@ export function checkRecordEditDlg(event, allowCloneTitle) {
     let container = event.xGet('.container')
     let title = container.xGet('.x-record-title').value.trim()
     clog(`title: ${title}`)
-    // allowCloneTitle is true when we know that the old record will be
-    // removed so duplicates are okay
-    if (!title && !allowCloneTitle) {
+    // A blank title is never valid. allowCloneTitle only relaxes the
+    // duplicate check below; it used to skip this check too, so the Edit
+    // dialogue could save a record whose title had been erased.
+    if (!title) {
         // note: could use an attribute here to store error messages
         clog('WARNING: undefined record title')
         container.xAttr('data-check-failed', 'undefined record title')
@@ -474,20 +531,28 @@ function mkRecordFields(container) {
         let name = nameElem.value
         let type = valueElem.getAttribute('data-fld-type')
         let value = valueElem.value
-        recordFields.push( mkRecordField(name, type, value) )
+        if (valueElem.hasAttribute('data-fld-read-only')) {
+            value = valueElem.getAttribute('data-fld-raw-value')  // exactly as loaded
+        }
+        let field = mkRecordField(name, type, value)
+        setFieldUnknownKeys(field, flds[i].getAttribute('data-fld-unknown-keys'))
+        recordFields.push(field)
     }
     return recordFields
 }
 
 // save the record
-export function saveRecordEditDlg(event, active, created) {
+// unknownKeys - JSON of the record keys this version does not manage, carried
+//               over from the record being edited or cloned (optional)
+export function saveRecordEditDlg(event, active, created, unknownKeys) {
     let container = event.xGet('.container')
     let rows = container.xGetN('.row')
     let title = container.xGet('.x-record-title').value
     // Create the accordion item with all of the record information.
     // Accordions in bootstrap only allow one to item to be expanded at a time.
     let recordFields = mkRecordFields(container)
-    let newRecord = mkRecord(title, active, created, ...recordFields)
+    let newRecord = setRecordUnknownKeys(
+        mkRecord(title, active, created, ...recordFields), unknownKeys)
     if (active === true || !window.prefs.hideInactiveRecords) {
         insertRecord(newRecord, title);
     }
@@ -522,17 +587,20 @@ function editRecordDlg(title) {
                                                  let msg = container.getAttribute('data-check-failed')
                                                  alert(`ERROR: ${msg}\nCANNOT SAVE RECORD`)
                                                  container.removeAttribute('data-check-failed')
+                                                 focusMissingTitle(container)
                                                  return false
                                              } else {
                                                  let newTitle = container.xGet('.x-record-title').value.trim()
                                                  // Delete the old one before adding the new one.
                                                  let old = findRecord(title)
+                                                 let unknownKeys = null
                                                  if (!!old) {
+                                                     unknownKeys = getRecordUnknownKeys(old)
                                                      old.remove()
                                                  }
                                                  let active = true
                                                  let created = new Date().toISOString()
-                                                 saveRecordEditDlg(event, active, created)
+                                                 saveRecordEditDlg(event, active, created, unknownKeys)
                                                  cleanRecordEditDlg(event)
                                                  searchRecords() // refresh
                                                  return true

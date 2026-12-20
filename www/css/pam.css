@@ -13,3 +13,37 @@
     background-color: #7a6000 !important;
     color: #f0c040 !important;
 }
+
+/* Markdown view of textarea fields (markdown.js, v2.5.4)
+ *
+ * The rendered view sits in the same bordered box as the plain text, so it
+ * is kept compact: modest headings, tight paragraphs and lists, and tables
+ * that do not add their own outer margin. The per-cell copy buttons stay
+ * faint until the cell is hovered so they do not crowd the values.
+ */
+.x-md {
+    font-family: var(--bs-body-font-family);
+    padding: 0.25em 0.5em;
+}
+.x-md .x-md-heading {
+    margin: 0.5em 0 0.25em 0;
+}
+.x-md .x-md-p,
+.x-md .x-md-list {
+    margin: 0 0 0.5em 0;
+}
+.x-md .x-md-table {
+    width: auto;
+    margin: 0 0 0.5em 0;
+}
+.x-md .x-md-code {
+    margin: 0 0 0.5em 0;
+}
+.x-md .x-md-copy {
+    opacity: 0.25;
+}
+.x-md td:hover .x-md-copy,
+.x-md th:hover .x-md-copy,
+.x-md .x-md-copy:focus {
+    opacity: 1;
+}

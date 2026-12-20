@@ -29,6 +29,72 @@ export function mkid(prefix) {
 }
 
 /**
+ * Escape text so that it displays literally when placed in HTML.
+ * <p>
+ * Record data (titles, field names, values) is user text, never markup.
+ * Anything that builds HTML from it must pass it through here; anything
+ * that reads it back must read the stored raw value, not the HTML.
+ * @param {string} text The literal text.
+ * @returns {string} The text with &, <, >, " and ' escaped.
+ */
+export function escapeHtml(text) {
+    return String(text)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;')
+}
+
+/**
+ * The keys of obj that this version of PAM does not manage.
+ * <p>
+ * Records and fields can carry keys written by a newer version (or by
+ * hand). PAM keeps them and writes them back unchanged instead of dropping
+ * them on save. They are held in a data attribute as JSON.
+ * @param {object} obj A record or field object from a vault file.
+ * @param {string[]} known The keys PAM manages for that kind of object.
+ * @returns {string} JSON of the other keys, or '' if there are none.
+ */
+export function unknownKeysJSON(obj, known) {
+    let extra = {}
+    let found = false
+    for (const [key, value] of Object.entries(obj || {})) {
+        if (!known.includes(key)) {
+            extra[key] = value
+            found = true
+        }
+    }
+    return found ? JSON.stringify(extra) : ''
+}
+
+/**
+ * Add the keys held by unknownKeysJSON() back onto obj.
+ * Keys PAM manages are never overwritten.
+ * @param {object} obj The record or field object being saved.
+ * @param {string|null} json The attribute value written by unknownKeysJSON().
+ * @returns {object} obj, for chaining.
+ */
+export function restoreUnknownKeys(obj, json) {
+    if (!json) {
+        return obj
+    }
+    let extra = {}
+    try {
+        extra = JSON.parse(json)
+    } catch (e) {
+        clog(`ignoring unreadable unknown keys: ${e}`)
+        return obj
+    }
+    for (const [key, value] of Object.entries(extra)) {
+        if (!(key in obj)) {
+            obj[key] = value
+        }
+    }
+    return obj
+}
+
+/**
  * Reports whether the value is a URL.
  * <p>
  * It is used to generate links in record views.

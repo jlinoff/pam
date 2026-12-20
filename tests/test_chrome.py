@@ -557,6 +557,350 @@ def test_record_create_and_delete():
     driver.quit()
 
 
+def test_new_record_missing_title_keeps_values():
+    '''
+    E2E: a failed save must not throw away what the user typed.
+
+    Regression test for the v2.5.3 bug where filling in every default field
+    but forgetting the title, then clicking Save, reported the missing title
+    and also reset the dialogue's fields, clearing every value. The dialogue
+    must stay open with all values intact and the cursor in the title field.
+    '''
+    driver = get_driver()
+    driver.get(URL)
+    time.sleep(1)
+
+    dlg = choose_menu_option(driver, 'New Record')
+    title_input = dlg.find_element(By.CSS_SELECTOR, 'input[placeholder="Record Title"]')
+    title_input.clear()
+
+    # Fill every default field with a value its type accepts.
+    samples = {
+        'url': 'https://example.com',
+        'password': 'Kept-After-Failed-Save-42',
+        'textarea': 'line one\nline two',
+    }
+    value_elems = dlg.find_elements(By.CSS_SELECTOR, '.x-new-rec-fld .x-fld-value')
+    assert value_elems, 'the New Record dialogue should have default fields'
+    expected = []
+    for i, elem in enumerate(value_elems):
+        value = samples.get(elem.get_attribute('data-fld-type'), f'value-{i}')
+        elem.clear()
+        elem.send_keys(value)
+        expected.append(elem.get_attribute('value'))
+
+    save_button = dlg.find_element(By.CLASS_NAME, 'x-fld-record-save')
+    scroll_and_click(driver, save_button)
+    time.sleep(0.5)
+    alert = driver.switch_to.alert
+    assert 'title' in alert.text, f'unexpected validation message: {alert.text}'
+    alert.accept()
+    time.sleep(0.5)
+
+    assert dlg.is_displayed(), 'the dialogue should stay open after a failed save'
+    value_elems = dlg.find_elements(By.CSS_SELECTOR, '.x-new-rec-fld .x-fld-value')
+    actual = [elem.get_attribute('value') for elem in value_elems]
+    assert actual == expected, f'field values changed after a failed save: {actual}'
+    focused = driver.switch_to.active_element
+    assert focused.get_attribute('placeholder') == 'Record Title', \
+        'the cursor should be in the empty title field'
+
+    # Now supply the title: the same values must save.
+    title_input.send_keys('Missing Title Regression')
+    scroll_and_click(driver, save_button)
+    time.sleep(1)
+    titles = [r.text for r in driver.find_elements(By.CLASS_NAME, 'accordion-button')]
+    assert any('Missing Title Regression' in t for t in titles), \
+        f'record not saved after adding the title: {titles}'
+
+    driver.quit()
+
+
+def test_edit_record_blank_title_rejected():
+    '''
+    E2E: the Edit dialogue must not save a record whose title was erased.
+
+    Regression test: before v2.5.4 the blank-title check was skipped in the
+    Edit dialogue (it shared a flag with the duplicate-title check), so
+    clearing the title and clicking Save produced a record with no title.
+    '''
+    driver = get_driver()
+    driver.get(URL)
+    time.sleep(1)
+    load_example_records(driver)
+    time.sleep(1)
+
+    record = driver.find_elements(By.CLASS_NAME, 'accordion-button')[0]
+    original_title = record.text
+    scroll_and_click(driver, record)
+    time.sleep(0.5)
+    edit_button = next(b for b in driver.find_elements(
+        By.CSS_SELECTOR, 'button[title="edit this record"]') if b.is_displayed())
+    scroll_and_click(driver, edit_button)
+    time.sleep(1)
+
+    dlg = driver.find_element(By.ID, 'editRecordDlg')
+    dlg.find_element(By.CLASS_NAME, 'x-record-title').clear()
+    scroll_and_click(driver, dlg.find_element(By.CLASS_NAME, 'x-fld-record-save'))
+    time.sleep(0.5)
+    alert = driver.switch_to.alert
+    assert 'title' in alert.text, f'unexpected validation message: {alert.text}'
+    alert.accept()
+    time.sleep(0.5)
+
+    assert dlg.is_displayed(), 'the dialogue should stay open after a failed save'
+    titles = [b.get_attribute('innerHTML').strip()
+              for b in driver.find_elements(By.CLASS_NAME, 'accordion-button')]
+    assert '' not in titles, 'a record with a blank title was saved'
+    assert original_title in titles, 'the original record should be untouched'
+
+    driver.quit()
+
+
+def _load_then_save(driver, vault):
+    '''Helper: load a vault through loadCallback() and return what a save writes.
+
+    Uses the app's own modules (the same instances the page loaded), so this
+    exercises the real load path, integrity check included, and the real
+    serialiser, without the file dialogue.
+    '''
+    out = driver.execute_async_script('''
+        const done = arguments[arguments.length - 1];
+        (async () => {
+            const load = await import('./js/load.js');
+            const save = await import('./js/save.js');
+            load.loadCallback(arguments[0]);
+            await new Promise((r) => setTimeout(r, 1500));
+            const contents = {prefs: {}, records: []};
+            save.convertInternalDataToJSON(contents, 'now');
+            done(JSON.stringify(contents.records));
+        })().catch((e) => done('ERROR: ' + e));
+    ''', json.dumps(vault))
+    assert not out.startswith('ERROR'), out
+    return json.loads(out)
+
+
+def test_load_save_round_trip_is_exact():
+    '''
+    E2E: loading and saving must not change any title, name or value.
+
+    Regression test for the v2.5.3 bug where text was read back from the page
+    as HTML: "Tom & Jerry" was saved as "Tom &amp; Jerry", "a<b" became an
+    HTML element, and a title saved by a deactivated record carried the
+    on-screen *INACTIVE* marker. The marker in an older file is stripped on
+    load; everything else must come back exactly as it went in.
+    '''
+    awkward = 'R&D <lab> "q" \'s\' &amp; <b>bold</b>'
+    vault = {'meta': {}, 'prefs': {'hideInactiveRecords': False}, 'records': [
+        {'title': awkward, 'active': True, 'created': '2026-01-01T00:00:00.000Z',
+         'fields': [
+             {'name': 'text & co', 'type': 'text', 'value': 'Tom & Jerry a<b c>d'},
+             {'name': 'note', 'type': 'textarea', 'value': 'x < y & z\nline two'},
+             {'name': 'password', 'type': 'password', 'value': 'p&<w>"'},
+             {'name': 'unknown', 'type': 'mdtextarea', 'value': 'u & v\nline two'},
+         ]},
+        {'title': '<small>*INACTIVE*</small>&nbsp;Legacy', 'active': False,
+         'created': '2026-01-01T00:00:00.000Z',
+         'fields': [{'name': 'login', 'type': 'text', 'value': 'old'}]},
+    ]}
+    driver = get_driver()
+    driver.get(URL)
+    time.sleep(1)
+    saved = {rec['title']: rec for rec in _load_then_save(driver, vault)}
+
+    assert set(saved) == {awkward, 'Legacy'}, f'titles changed: {list(saved)}'
+    for before, after in zip(vault['records'][0]['fields'], saved[awkward]['fields']):
+        assert (after['name'], after['type'], after['value']) == \
+            (before['name'], before['type'], before['value']), \
+            f'field changed: {before} -> {after}'
+    assert saved['Legacy']['active'] is False
+
+    # The display shows the text literally: no markup from the data.
+    button = next(b for b in driver.find_elements(By.CLASS_NAME, 'accordion-button')
+                  if 'R&D' in b.text)
+    assert button.text == awkward, f'title displayed as {button.text!r}'
+    assert not button.find_elements(By.TAG_NAME, 'b'), 'title created an element'
+
+    driver.quit()
+
+
+def test_unchanged_edit_keeps_names_and_unknown_keys():
+    '''
+    E2E: opening Edit and saving without changes must not alter the record's
+    fields, and keys this version does not manage must survive load and edit.
+
+    Regression tests for two v2.5.3 bugs: unknown record and field keys (for
+    example a "format" key written by a newer version) were dropped on save,
+    and the Edit dialogue renamed fields whose name was a substring of an
+    earlier one ("note" after "notes" became "note1") or a duplicate (a second
+    "url" became "url1").
+    '''
+    vault = {'meta': {}, 'prefs': {'futurePref': {'a': 1}}, 'records': [
+        {'title': 'Keys', 'active': True, 'created': '2026-01-01T00:00:00.000Z',
+         'color': 'red',
+         'fields': [
+             {'name': 'notes', 'type': 'textarea', 'value': 'a', 'format': 'markdown'},
+             {'name': 'note', 'type': 'textarea', 'value': 'b'},
+             {'name': 'url', 'type': 'url', 'value': 'https://a.example'},
+             {'name': 'url', 'type': 'url', 'value': 'https://b.example'},
+         ]}]}
+    expected_fields = vault['records'][0]['fields']
+    driver = get_driver()
+    driver.get(URL)
+    time.sleep(1)
+
+    saved = _load_then_save(driver, vault)[0]
+    assert saved['color'] == 'red', 'unknown record key dropped on save'
+    assert saved['fields'] == expected_fields, f'fields changed on save: {saved["fields"]}'
+
+    record = driver.find_elements(By.CLASS_NAME, 'accordion-button')[0]
+    scroll_and_click(driver, record)
+    time.sleep(0.5)
+    edit_button = next(b for b in driver.find_elements(
+        By.CSS_SELECTOR, 'button[title="edit this record"]') if b.is_displayed())
+    scroll_and_click(driver, edit_button)
+    time.sleep(1)
+    dlg = driver.find_element(By.ID, 'editRecordDlg')
+    scroll_and_click(driver, dlg.find_element(By.CLASS_NAME, 'x-fld-record-save'))
+    time.sleep(1)
+
+    out = driver.execute_async_script('''
+        const done = arguments[arguments.length - 1];
+        (async () => {
+            const save = await import('./js/save.js');
+            const contents = {prefs: {}, records: []};
+            save.convertInternalDataToJSON(contents, 'now');
+            done(JSON.stringify(contents));
+        })();
+    ''')
+    contents = json.loads(out)
+    edited = contents['records'][0]
+    assert edited['color'] == 'red', 'unknown record key dropped by Edit'
+    assert edited['fields'] == expected_fields, f'fields changed by Edit: {edited["fields"]}'
+    assert contents['prefs']['futurePref'] == {'a': 1}, 'unknown preference dropped'
+
+    driver.quit()
+
+
+def test_unknown_field_type_is_kept_and_read_only():
+    '''
+    E2E: a field type from a newer version of PAM survives load, edit and
+    save exactly, cannot be edited, and the user is told why.
+
+    In v2.5.3 an unknown type was edited in an <input> of that type, which
+    the browser turns into a one-line text box, so saving the record dropped
+    the value's line breaks.
+    '''
+    unknown_value = 'line one & <two>\r\nline three'
+    vault = {'meta': {}, 'prefs': {}, 'records': [
+        {'title': 'Newer', 'active': True, 'created': '2026-01-01T00:00:00.000Z',
+         'fields': [
+             {'name': 'login', 'type': 'text', 'value': 'before'},
+             {'name': 'note', 'type': 'mdtextarea', 'value': unknown_value},
+         ]}]}
+    driver = get_driver()
+    driver.get(URL)
+    time.sleep(1)
+    _load_then_save(driver, vault)
+    status_text = driver.find_element(By.ID, 'status').text
+    assert 'newer field types' in status_text and 'mdtextarea' in status_text, \
+        f'no notice shown: {status_text!r}'
+
+    record = driver.find_elements(By.CLASS_NAME, 'accordion-button')[0]
+    scroll_and_click(driver, record)
+    time.sleep(0.5)
+    edit_button = next(b for b in driver.find_elements(
+        By.CSS_SELECTOR, 'button[title="edit this record"]') if b.is_displayed())
+    scroll_and_click(driver, edit_button)
+    time.sleep(1)
+    dlg = driver.find_element(By.ID, 'editRecordDlg')
+    editor = dlg.find_element(By.CSS_SELECTOR, '.x-fld-value[data-fld-type="mdtextarea"]')
+    assert editor.tag_name == 'textarea' and editor.get_attribute('readonly'), \
+        'an unknown type should get a read-only textarea'
+    login = dlg.find_element(By.CSS_SELECTOR, '.x-fld-value[data-fld-type="text"]')
+    login.clear()
+    login.send_keys('after')
+    scroll_and_click(driver, dlg.find_element(By.CLASS_NAME, 'x-fld-record-save'))
+    time.sleep(1)
+
+    out = driver.execute_async_script('''
+        const done = arguments[arguments.length - 1];
+        (async () => {
+            const save = await import('./js/save.js');
+            const contents = {prefs: {}, records: []};
+            save.convertInternalDataToJSON(contents, 'now');
+            done(JSON.stringify(contents.records));
+        })();
+    ''')
+    fields = {f['name']: f for f in json.loads(out)[0]['fields']}
+    assert fields['login']['value'] == 'after', 'the known field should be editable'
+    assert fields['note'] == {'name': 'note', 'type': 'mdtextarea', 'value': unknown_value}, \
+        f'the unknown field changed: {fields["note"]}'
+
+    driver.quit()
+
+
+def test_markdown_toggle_on_note_field():
+    '''
+    E2E: a textarea field opens as plain text, the markdown button shows it
+    rendered (a table here), a second click goes back, and a cell's copy
+    button copies that cell's raw text. Saving is unaffected by the view.
+    '''
+    note = ('Backup codes\n\n| code | used |\n|------|:----:|\n'
+            '| 1111-2222 | no |\n| 3333-4444 | **yes** |')
+    vault = {'meta': {}, 'prefs': {}, 'records': [
+        {'title': 'Markdown', 'active': True, 'created': '2026-01-01T00:00:00.000Z',
+         'fields': [{'name': 'note', 'type': 'textarea', 'value': note}]}]}
+    driver = get_driver()
+    driver.get(URL)
+    time.sleep(1)
+    _load_then_save(driver, vault)
+
+    record = driver.find_elements(By.CLASS_NAME, 'accordion-button')[0]
+    scroll_and_click(driver, record)
+    time.sleep(0.5)
+    value = driver.find_element(
+        By.CSS_SELECTOR, '#records-accordion .x-fld-value[data-fld-type="textarea"]')
+    toggle = driver.find_element(By.CSS_SELECTOR, '#records-accordion .x-fld-markdown-toggle')
+    assert value.find_elements(By.TAG_NAME, 'pre'), 'opens as plain text'
+    assert not value.find_elements(By.TAG_NAME, 'table')
+
+    scroll_and_click(driver, toggle)
+    time.sleep(0.3)
+    cells = value.find_elements(By.CSS_SELECTOR, 'tbody td')
+    assert [c.text.strip() for c in cells] == ['1111-2222', 'no', '3333-4444', 'yes'], \
+        f'unexpected rendering: {[c.text for c in cells]}'
+
+    # Copy one cell. Headless Chrome may refuse clipboard access, so check
+    # what the button asked for rather than reading the clipboard back.
+    driver.execute_script('''
+        window.__copied = null;
+        navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve() };
+    ''')
+    copy_button = cells[2].find_element(By.CLASS_NAME, 'x-md-copy')
+    driver.execute_script('arguments[0].click()', copy_button)
+    time.sleep(0.3)
+    assert driver.execute_script('return window.__copied') == '3333-4444'
+
+    scroll_and_click(driver, toggle)
+    time.sleep(0.3)
+    assert value.find_element(By.TAG_NAME, 'pre').get_attribute('textContent') == note
+
+    scroll_and_click(driver, toggle)  # leave it rendered while saving
+    out = driver.execute_async_script('''
+        const done = arguments[arguments.length - 1];
+        (async () => {
+            const save = await import('./js/save.js');
+            const contents = {prefs: {}, records: []};
+            save.convertInternalDataToJSON(contents, 'now');
+            done(JSON.stringify(contents.records));
+        })();
+    ''')
+    assert json.loads(out)[0]['fields'][0]['value'] == note, 'the view changed the value'
+
+    driver.quit()
+
+
 # Facebook's password in www/examples/example.txt. Instagram shares it
 # deliberately, so the example vault demonstrates the reuse report. If the
 # example data changes this value the reuse assertions below fail loudly

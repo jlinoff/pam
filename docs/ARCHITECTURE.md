@@ -33,6 +33,7 @@ main.js
 ├── prefs.js            (preferences model + UI)
 │   ├── prefs-model.js  (pure data: getDefaultPrefs, VALID_FIELD_TYPES, hashPrefsPassword)
 │   ├── field.js        (record field rendering + editing)
+│   │   └── markdown.js (escape-first markdown renderer for the textarea view toggle)
 │   ├── save.js         (file save)
 │   ├── load.js         (file load)
 │   └── main.js         ← circular (updateHtmlRenderingIndicator)
@@ -118,16 +119,24 @@ The in-memory data model lives entirely in the DOM. There is no separate JavaScr
 
 ```
 .accordion-item
-  .accordion-button              ← title; x-active attribute tracks active/inactive state
+  .accordion-button              ← data-title holds the title; x-active tracks
+                                   active/inactive; data-unknown-keys (optional)
+                                   holds record keys PAM does not manage
+    .x-inactive-marker           ← display only, present when inactive
   .accordion-collapse
     .accordion-body
       .row  (one per field)
-        .x-fld-name              ← field name (div)
-        .x-fld-value             ← field value (div); carries data-fld-type and
-                                   data-fld-raw-value attributes
+        .x-fld-name              ← field name (div, set as text)
+        .x-fld-value             ← field value (div); carries data-fld-type,
+                                   data-fld-raw-value and, optionally,
+                                   data-fld-unknown-keys
 ```
 
 When saving, `convertInternalDataToJSON()` in `save.js` walks this DOM structure and serialises it to JSON. When loading, `load.js` reconstructs the DOM from the JSON.
+
+**Display is not storage.** The visible contents of these elements are for display only. Code that needs a title, name or value reads the stored copy: `getRecordTitle()` (record.js) for titles, `textContent` for field names, and `data-fld-raw-value` for values of every type. Never read `innerHTML`: before v2.5.4 titles, names and plain-text values were read back as HTML, so saving changed `R&D` to `R&amp;D`. Anything that builds HTML from record data passes it through `escapeHtml()` (utils.js) first.
+
+**Unknown keys.** `RECORD_KEYS` (record.js) and `FIELD_KEYS` (field.js) list the keys PAM manages. Any other key on a record or field is captured on load by `unknownKeysJSON()`, carried through the Edit and Clone dialogues, and written back by `restoreUnknownKeys()` (both in utils.js). Unknown preferences are kept because prefs are copied wholesale. Unknown top-level and `meta` keys are not kept: they are outside the integrity digest.
 
 ### Field types
 
@@ -142,8 +151,10 @@ Defined in `prefs-model.js` as `VALID_FIELD_TYPES`:
 | `phone` | Plain text |
 | `datetime-local` | Plain text |
 | `time` | Plain text |
-| `textarea` | Monospace pre-formatted block |
+| `textarea` | Monospace pre-formatted block, with a markdown view toggle (display only, see `markdown.js`) |
 | `html` | Escaped text with `</>` badge by default; live HTML when `allowHtmlFieldRendering` is enabled (see `SECURITY.md` SEC-001) |
+
+A type not in `VALID_FIELD_TYPES` (written by a newer version) is shown pre-formatted and saved unchanged. The edit dialogue gives it a read-only textarea and saves it from `data-fld-raw-value`, so it is never altered.
 
 ### Preferences
 

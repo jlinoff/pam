@@ -78,7 +78,7 @@ function mkRawEditPage() {
             xmk('div').xAppend(
                 xmk('button')
                     .xClass('btn', 'btn-secondary', 'm-1')
-                    .xAttrs({'title': 'save changes'})
+                    .xAttrs({'title': 'close the dialogue'})
                     .xInnerHTML('Close')
                     .xAddEventListener('click', (event) => { /* jshint ignore:line */
                         removeRawEditPage()
@@ -102,7 +102,7 @@ function mkRawEditPage() {
                         let ta = document.getElementById('x-edit-raw-data-textarea')
                         ta.focus()
                         copyTextToClipboard(ta.value)
-                        statusBlip(`{ta.value} bytes copied to the clipboard`)
+                        statusBlip(`${ta.value.length} bytes copied to the clipboard`)
                     }),
             ),
             xmk('div').xStyle({'height': '80px'}) // for scrolling over footer

@@ -35,11 +35,13 @@ function compareGroups(a, b) {
     return compareByTitleThenName(a[0], b[0])
 }
 
-// A record's title carries a display marker when the record is deactivated:
-// record.js prefixes the accordion button's innerHTML with
-// '<small>*INACTIVE*</small>&nbsp;', and convertInternalDataToJSON() copies
-// that innerHTML verbatim. The marker is therefore part of every title string
-// this module sees.
+// Before v2.5.4 a deactivated record's title carried a display marker:
+// record.js prefixed the accordion button's innerHTML with
+// '<small>*INACTIVE*</small>&nbsp;', and convertInternalDataToJSON() copied
+// that innerHTML verbatim, so the marker was saved as part of the title.
+// From v2.5.4 the marker is a separate element and titles are saved as
+// typed, and load.js strips the marker from titles in older files. It is
+// still stripped here, for any title that reaches this module another way.
 //
 // It is stripped here rather than rendered. Rendering it would mean treating a
 // user-controlled string as markup, which is exactly what PAM refuses to do by

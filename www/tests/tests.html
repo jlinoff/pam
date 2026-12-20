@@ -2424,6 +2424,397 @@ test('serialises prefs into contents.prefs', () => {
 
 
 // ---------------------------------------------------------------------------
+// v2.5.4 — record text round-trips exactly
+// Before v2.5.4 titles, field names and plain-text values were written into
+// the page as HTML and read back as HTML when saving, so "R&D" was saved as
+// "R&amp;D", "a<b" became an HTML element, and deactivating a record saved
+// the on-screen *INACTIVE* marker into its title. Display now escapes, and
+// saving reads the stored raw values.
+// ---------------------------------------------------------------------------
+import { escapeHtml } from '/js/utils.js'
+import { getRecordTitle } from '/js/record.js'
+
+const AWKWARD = 'R&D <lab> "q" \'s\' &amp; &lt;b&gt; <b>bold</b>'
+
+// Swap a scratch accordion in, run fn, put the real one back.
+function withScratchAccordion(fn) {
+  const realAccordion = document.getElementById('records-accordion')
+  realAccordion.id = 'records-accordion-backup'
+  const scratch = xmk('div').xId('records-accordion')
+  document.body.appendChild(scratch)
+  try {
+    return fn(scratch)
+  } finally {
+    scratch.remove()
+    realAccordion.id = 'records-accordion'
+  }
+}
+
+function saveRecords(scratch, ...records) {
+  records.forEach((r) => scratch.appendChild(r))
+  const contents = { prefs: {}, records: [] }
+  convertInternalDataToJSON(contents, '2026-01-01T00:00:00.000Z')
+  return contents.records
+}
+
+suite('utils.js — escapeHtml')
+test('escapes the five HTML-significant characters', () => {
+  assertEqual(escapeHtml(`&<>"'`), '&amp;&lt;&gt;&quot;&#39;')
+})
+test('leaves ordinary text alone', () => {
+  assertEqual(escapeHtml('plain text 123'), 'plain text 123')
+})
+test('escaped text displays literally', () => {
+  const div = xmk('div').xInnerHTML(escapeHtml(AWKWARD))
+  assertEqual(div.textContent, AWKWARD)
+  assert(div.querySelector('b') === null, 'no element should be created')
+})
+
+suite('v2.5.4 — record text round-trips exactly')
+test('title with &, <, > and quotes is saved as typed', () => {
+  const recs = withScratchAccordion((scratch) =>
+    saveRecords(scratch, mkRecord(AWKWARD, true, '2026-01-01T00:00:00.000Z')))
+  assertEqual(recs[0].title, AWKWARD)
+})
+test('title is displayed as text, not markup', () => {
+  const rec = mkRecord('<b>bold</b> & co', true, '2026-01-01T00:00:00.000Z')
+  const button = rec.querySelector('.accordion-button')
+  assertEqual(button.textContent, '<b>bold</b> & co')
+  assert(button.querySelector('b') === null, 'the title must not create elements')
+  assertEqual(getRecordTitle(button), '<b>bold</b> & co')
+})
+test('field name with & and < is saved as typed', () => {
+  const recs = withScratchAccordion((scratch) =>
+    saveRecords(scratch, mkRecord('T', true, '2026-01-01T00:00:00.000Z',
+                                  mkRecordField('name & <co>', 'text', 'v'))))
+  assertEqual(recs[0].fields[0].name, 'name & <co>')
+})
+test('every known field type saves its value as typed', () => {
+  const types = Object.keys(VALID_FIELD_TYPES)
+  const fields = types.map((t) => mkRecordField(`f-${t}`, t, `${t}: ${AWKWARD}`))
+  const recs = withScratchAccordion((scratch) =>
+    saveRecords(scratch, mkRecord('T', true, '2026-01-01T00:00:00.000Z', ...fields)))
+  recs[0].fields.forEach((f, i) => {
+    assertEqual(f.type, types[i])
+    assertEqual(f.value, `${types[i]}: ${AWKWARD}`, `value of type ${types[i]}`)
+  })
+})
+test('an unknown field type saves its value as typed', () => {
+  const value = `line one ${AWKWARD}\nline two`
+  const recs = withScratchAccordion((scratch) =>
+    saveRecords(scratch, mkRecord('T', true, '2026-01-01T00:00:00.000Z',
+                                  mkRecordField('note', 'mdtextarea', value))))
+  assertEqual(recs[0].fields[0].type, 'mdtextarea')
+  assertEqual(recs[0].fields[0].value, value)
+})
+test('text and textarea values are displayed as text, not markup', () => {
+  for (const type of ['text', 'textarea', 'email']) {
+    const el = mkRecordField('f', type, '<b>bold</b> & co')
+    const valueDiv = el.querySelector('.x-fld-value')
+    assert(valueDiv.querySelector('b') === null, `${type}: no element should be created`)
+    assertEqual(valueDiv.textContent, '<b>bold</b> & co', `${type}: shown literally`)
+  }
+})
+test('an unknown field type is shown with its line breaks', () => {
+  const el = mkRecordField('note', 'mdtextarea', 'one\ntwo')
+  const pre = el.querySelector('.x-fld-value pre')
+  assert(pre !== null, 'unknown types are shown preformatted')
+  assertEqual(pre.textContent, 'one\ntwo')
+})
+test('a password shown with the eye button is displayed as text', () => {
+  const el = mkRecordField('pw', 'password', '<b>x</b>&y')
+  const valueDiv = el.querySelector('.x-fld-value')
+  el.querySelector('.bi-eye').click()
+  assertEqual(valueDiv.textContent, '<b>x</b>&y')
+  assert(valueDiv.querySelector('b') === null, 'no element should be created')
+})
+test('a url value with quotes cannot break out of the link', () => {
+  const url = 'https://example.com/?q="x" onmouseover="y"'
+  const el = mkRecordField('site', 'url', url)
+  const a = el.querySelector('.x-fld-value a')
+  assert(a !== null, 'a URL is shown as a link')
+  assertEqual(a.getAttribute('href'), url)
+  assert(!a.hasAttribute('onmouseover'), 'the value must not add attributes')
+})
+
+suite('v2.5.4 — inactive marker is display only')
+test('an inactive record shows the marker but saves the plain title', () => {
+  const rec = mkRecord('Old Bank', false, '2026-01-01T00:00:00.000Z')
+  const button = rec.querySelector('.accordion-button')
+  assert(button.querySelector('.x-inactive-marker') !== null, 'marker shown')
+  const recs = withScratchAccordion((scratch) => saveRecords(scratch, rec))
+  assertEqual(recs[0].title, 'Old Bank')
+  assertEqual(recs[0].active, false)
+})
+test('deactivating and reactivating keeps the title intact', () => {
+  const rec = mkRecord('Toggle Me', true, '2026-01-01T00:00:00.000Z')
+  const recs = withScratchAccordion((scratch) => {
+    scratch.appendChild(rec)
+    const checkbox = rec.querySelector('.form-check-input')
+    checkbox.click()  // deactivate
+    const button = rec.querySelector('.accordion-button')
+    assert(button.querySelector('.x-inactive-marker') !== null, 'marker after deactivate')
+    const inactive = saveRecords(scratch)
+    checkbox.click()  // reactivate
+    assert(button.querySelector('.x-inactive-marker') === null, 'no marker after reactivate')
+    return inactive.concat(saveRecords(scratch))
+  })
+  assertEqual(recs[0].title, 'Toggle Me')
+  assertEqual(recs[0].active, false)
+  assertEqual(recs[1].title, 'Toggle Me')
+  assertEqual(recs[1].active, true)
+})
+
+
+// ---------------------------------------------------------------------------
+// v2.5.4 — keys this version does not manage are kept
+// A record or field can carry keys written by a newer version or by hand.
+// Before v2.5.4 they were dropped on the first save.
+// ---------------------------------------------------------------------------
+import { unknownKeysJSON, restoreUnknownKeys } from '/js/utils.js'
+import { setRecordUnknownKeys, RECORD_KEYS } from '/js/record.js'
+import { setFieldUnknownKeys, FIELD_KEYS } from '/js/field.js'
+
+suite('utils.js — unknownKeysJSON / restoreUnknownKeys')
+test('no unknown keys gives an empty string', () => {
+  assertEqual(unknownKeysJSON({name: 'n', type: 't', value: 'v'}, FIELD_KEYS), '')
+})
+test('unknown keys are captured, known ones are not', () => {
+  const json = unknownKeysJSON({name: 'n', type: 't', value: 'v', format: 'markdown', x: {y: 1}},
+                               FIELD_KEYS)
+  assertEqual(json, JSON.stringify({format: 'markdown', x: {y: 1}}))
+})
+test('restoring adds the unknown keys back', () => {
+  const obj = restoreUnknownKeys({name: 'n'}, JSON.stringify({format: 'markdown'}))
+  assertEqual(obj.format, 'markdown')
+  assertEqual(obj.name, 'n')
+})
+test('restoring never overwrites a key PAM manages', () => {
+  const obj = restoreUnknownKeys({value: 'real'}, JSON.stringify({value: 'stale'}))
+  assertEqual(obj.value, 'real')
+})
+test('restoring ignores an empty or unreadable attribute', () => {
+  assertEqual(JSON.stringify(restoreUnknownKeys({a: 1}, null)), '{"a":1}')
+  assertEqual(JSON.stringify(restoreUnknownKeys({a: 1}, '{not json')), '{"a":1}')
+})
+
+suite('v2.5.4 — unknown record and field keys survive a save')
+test('record and field keys PAM does not manage are written back', () => {
+  const rawRecord = {title: 'T', active: true, created: '2026-01-01T00:00:00.000Z',
+                     color: 'red', tags: ['a', 'b'], fields: []}
+  const rawField = {name: 'note', type: 'textarea', value: 'x', format: 'markdown'}
+  const field = setFieldUnknownKeys(mkRecordField('note', 'textarea', 'x'),
+                                    unknownKeysJSON(rawField, FIELD_KEYS))
+  const rec = setRecordUnknownKeys(mkRecord('T', true, rawRecord.created, field),
+                                   unknownKeysJSON(rawRecord, RECORD_KEYS))
+  const recs = withScratchAccordion((scratch) => saveRecords(scratch, rec))
+  assertEqual(recs[0].color, 'red')
+  assertEqual(JSON.stringify(recs[0].tags), '["a","b"]')
+  assertEqual(recs[0].fields[0].format, 'markdown')
+  assertEqual(recs[0].fields[0].value, 'x')
+})
+test('a record without unknown keys saves exactly the managed keys', () => {
+  const recs = withScratchAccordion((scratch) =>
+    saveRecords(scratch, mkRecord('T', true, '2026-01-01T00:00:00.000Z',
+                                  mkRecordField('n', 'text', 'v'))))
+  assertEqual(Object.keys(recs[0]).sort().join(','), 'active,created,fields,title')
+  assertEqual(Object.keys(recs[0].fields[0]).sort().join(','), 'name,type,value')
+})
+
+suite('v2.5.4 — field names in the edit dialogue')
+function editContainerWith(...names) {
+  const container = xmk('div')
+  names.forEach((n) => container.xAppend(mkRecordEditField(n, 'text', container, 'v', true)))
+  return container
+}
+function editName(row) {
+  return row.querySelector('.x-fld-name').value
+}
+test('a new field with a used name gets a number', () => {
+  const c = editContainerWith('password')
+  assertEqual(editName(mkRecordEditField('password', 'password', c, '')), 'password1')
+})
+test('numbering skips numbers already in use', () => {
+  const c = editContainerWith('password', 'password1')
+  assertEqual(editName(mkRecordEditField('password', 'password', c, '')), 'password2')
+})
+test('a name that is only a substring of a used name is kept', () => {
+  const c = editContainerWith('notes')
+  assertEqual(editName(mkRecordEditField('note', 'text', c, '')), 'note')
+})
+test('copying an existing record keeps its names, duplicates included', () => {
+  const c = editContainerWith('url')
+  assertEqual(editName(mkRecordEditField('url', 'url', c, '', true)), 'url')
+})
+
+
+// ---------------------------------------------------------------------------
+// v2.5.4 — unknown field types are read-only in the edit dialogue
+// ---------------------------------------------------------------------------
+suite('v2.5.4 — unknown field types in the edit dialogue')
+test('an unknown type gets a read-only editor holding the exact value', () => {
+  const value = 'one\r\ntwo & <three>'
+  const row = mkRecordEditField('note', 'mdtextarea', xmk('div'), value, true)
+  const editor = row.querySelector('.x-fld-value')
+  assertEqual(editor.tagName, 'TEXTAREA', 'multi-line values need a textarea')
+  assert(editor.readOnly, 'the editor must be read-only')
+  assertEqual(editor.getAttribute('data-fld-raw-value'), value,
+              'the exact value is kept for saving')
+  assertEqual(editor.getAttribute('data-fld-type'), 'mdtextarea')
+})
+test('known types keep their normal editors', () => {
+  const row = mkRecordEditField('login', 'text', xmk('div'), 'v', true)
+  const editor = row.querySelector('.x-fld-value')
+  assertEqual(editor.tagName, 'INPUT')
+  assert(!editor.readOnly, 'known types stay editable')
+})
+
+// statusBlip timing needs the async runner; see runStatusTests below.
+
+
+// ---------------------------------------------------------------------------
+// v2.5.4 — markdown view of textarea fields
+// ---------------------------------------------------------------------------
+import { renderMarkdown, renderInline, splitTableRow } from '/js/markdown.js'
+
+// Render into a detached element so tests can query the result.
+function md(text) {
+  return xmk('div').xInnerHTML(renderMarkdown(text))
+}
+
+suite('markdown.js — never produces markup from the input')
+test('raw HTML is shown as text', () => {
+  // <\/script> rather than a literal closing tag, which would end this page's
+  // own inline <script> element.
+  const el = md('<b>bold</b> <script>alert(1)<\/script> <img src=x onerror=y>')
+  assert(el.querySelector('b, script, img') === null, 'no elements from the input')
+  assert(el.textContent.includes('<script>alert(1)<\/script>'), 'shown literally')
+})
+test('images are not rendered', () => {
+  const el = md('![tracker](https://example.com/pixel.png)')
+  assert(el.querySelector('img') === null, 'no image element')
+  assert(el.textContent.includes('https://example.com/pixel.png'), 'shown literally')
+})
+test('links are not rendered', () => {
+  const el = md('[click](javascript:alert(1)) and [site](https://example.com)')
+  assert(el.querySelector('a') === null, 'no link element')
+})
+test('HTML inside a table cell and a code span stays text', () => {
+  const el = md('| a | b |\n|---|---|\n| <i>x</i> | `<u>y</u>` |')
+  assert(el.querySelector('i:not(.bi), u') === null, 'no elements from cells')
+  assertEqual(el.querySelector('code').textContent, '<u>y</u>')
+})
+test('quotes in a cell cannot break out of the copy attribute', () => {
+  const el = md('| a |\n|---|\n| x" onclick="y |')
+  const button = el.querySelector('td .x-md-copy')
+  assertEqual(button.getAttribute('data-md-copy'), 'x" onclick="y')
+  assert(!button.hasAttribute('onclick'), 'no attribute from the input')
+})
+
+suite('markdown.js — tables')
+test('a pipe table becomes a table with header and rows', () => {
+  const el = md('| code | used |\n|------|------|\n| 1111 | no |\n| 2222 | yes |')
+  const table = el.querySelector('table')
+  assert(table !== null, 'table rendered')
+  assertEqual(Array.from(table.querySelectorAll('th'), (th) => th.textContent.trim()).join(','),
+              'code,used')
+  assertEqual(table.querySelectorAll('tbody tr').length, 2)
+  assertEqual(table.querySelector('tbody td').textContent.trim(), '1111')
+})
+test('alignment markers become alignment classes', () => {
+  const el = md('| l | c | r |\n|:--|:-:|--:|\n| 1 | 2 | 3 |')
+  const tds = el.querySelectorAll('tbody td')
+  assert(tds[0].classList.contains('text-start'))
+  assert(tds[1].classList.contains('text-center'))
+  assert(tds[2].classList.contains('text-end'))
+})
+test('outer pipes are optional', () => {
+  const el = md('a | b\n--|--\n1 | 2')
+  assertEqual(el.querySelectorAll('tbody td').length, 2)
+})
+test('an escaped pipe stays in the cell', () => {
+  assertEqual(JSON.stringify(splitTableRow('| a \\| b | c |')), '["a | b","c"]')
+})
+test('short rows are padded and long rows trimmed to the header', () => {
+  const el = md('| a | b |\n|---|---|\n| 1 |\n| 1 | 2 | 3 |')
+  const rows = el.querySelectorAll('tbody tr')
+  assertEqual(rows[0].querySelectorAll('td').length, 2)
+  assertEqual(rows[1].querySelectorAll('td').length, 2)
+})
+test('each cell carries its raw text for copying', () => {
+  const el = md('| code |\n|---|\n| **AB-12** |')
+  assertEqual(el.querySelector('td .x-md-copy').getAttribute('data-md-copy'), '**AB-12**')
+})
+test('a pipe in ordinary text is not a table', () => {
+  const el = md('this | that')
+  assert(el.querySelector('table') === null)
+})
+
+suite('markdown.js — other blocks and inline formatting')
+test('emphasis, strong, strikethrough and code', () => {
+  const el = xmk('div').xInnerHTML(renderInline('**b** *i* _i2_ __b2__ ~~s~~ `c`'))
+  assertEqual(el.querySelectorAll('strong').length, 2)
+  assertEqual(el.querySelectorAll('em').length, 2)
+  assertEqual(el.querySelector('del').textContent, 's')
+  assertEqual(el.querySelector('code').textContent, 'c')
+})
+test('underscores inside words are left alone', () => {
+  const el = xmk('div').xInnerHTML(renderInline('snake_case_name'))
+  assert(el.querySelector('em') === null)
+  assertEqual(el.textContent, 'snake_case_name')
+})
+test('headings are rendered at modest levels', () => {
+  const el = md('# Top\n### Third')
+  assertEqual(el.querySelector('h4').textContent, 'Top')
+  assertEqual(el.querySelector('h6').textContent, 'Third')
+})
+test('bullet and numbered lists', () => {
+  const el = md('- a\n- b\n\n1. x\n2. y')
+  assertEqual(el.querySelectorAll('ul li').length, 2)
+  assertEqual(el.querySelectorAll('ol li').length, 2)
+})
+test('a fenced code block is shown exactly', () => {
+  const el = md('```\n**not bold** <b>\n  indented\n```')
+  assertEqual(el.querySelector('pre code').textContent, '**not bold** <b>\n  indented')
+  assert(el.querySelector('strong') === null)
+})
+test('lines of a paragraph keep their line breaks', () => {
+  const el = md('one\ntwo')
+  assertEqual(el.querySelectorAll('p br').length, 1)
+})
+test('Windows line endings are handled', () => {
+  const el = md('| a |\r\n|---|\r\n| 1 |')
+  assert(el.querySelector('table') !== null)
+})
+
+suite('v2.5.4 — markdown toggle on textarea fields')
+test('textarea fields have a markdown toggle; other types do not', () => {
+  assert(mkRecordField('n', 'textarea', 'x').querySelector('.x-fld-markdown-toggle') !== null)
+  assert(mkRecordField('n', 'text', 'x').querySelector('.x-fld-markdown-toggle') === null)
+  assert(mkRecordField('n', 'password', 'x').querySelector('.x-fld-markdown-toggle') === null)
+})
+test('the toggle switches between plain text and markdown and back', () => {
+  const raw = '| a |\n|---|\n| **1** |'
+  const el = mkRecordField('note', 'textarea', raw)
+  const valueDiv = el.querySelector('.x-fld-value')
+  const toggle = el.querySelector('.x-fld-markdown-toggle')
+  assert(valueDiv.querySelector('pre') !== null, 'opens as plain text')
+  toggle.click()
+  assert(valueDiv.querySelector('table') !== null, 'rendered after one click')
+  toggle.click()
+  assertEqual(valueDiv.querySelector('pre').textContent, raw, 'plain text again')
+})
+test('the stored value is unaffected by the view', () => {
+  const raw = '# heading\n**x** & <y>'
+  const el = mkRecordField('note', 'textarea', raw)
+  el.querySelector('.x-fld-markdown-toggle').click()
+  const recs = withScratchAccordion((scratch) =>
+    saveRecords(scratch, mkRecord('T', true, '2026-01-01T00:00:00.000Z', el)))
+  assertEqual(recs[0].fields[0].value, raw)
+})
+
+
+// ---------------------------------------------------------------------------
 // Phase 7 — load.js tests
 // loadCallback has heavy DOM dependencies (menuPrefsDlg, records-accordion,
 // about, x-num-records) — full load flow is covered by E2E tests.
@@ -4451,8 +4842,8 @@ test('a record with no fields canonicalizes without throwing', () => {
 
 suite('vault.js — stripInactiveMarker')
 test('removes the marker record.js prepends to a deactivated title', () => {
-  // convertInternalDataToJSON copies the accordion button's innerHTML
-  // verbatim, so the marker really is part of the title string.
+  // Files saved before v2.5.4 have the marker in the title string, because
+  // convertInternalDataToJSON then copied the accordion button's innerHTML.
   assertEqual(stripInactiveMarker('<small>*INACTIVE*</small>&nbsp;FedEx Web Print'),
               'FedEx Web Print')
 })
@@ -5095,6 +5486,39 @@ test('defaults to true', () => {
 })
 
 
+// v2.5.4 — statusBlip clears only its own message. A lasting notice set
+// by status() while a blip is showing (the load path does this: "loaded N
+// bytes", then the unknown-field-type notice) used to be wiped by the
+// blip's timer.
+async function runStatusTests() {
+  suite('v2.5.4 — statusBlip clears only its own message')
+  await runAsyncTest('a lasting status set after a blip survives the blip timeout', async () => {
+    const saved = window.prefs.statusMsgDurationMS
+    window.prefs.statusMsgDurationMS = 10
+    try {
+      statusBlip('short-lived')
+      status('lasting notice')
+      await new Promise((r) => setTimeout(r, 50))
+      assert(document.getElementById('status').textContent.includes('lasting notice'),
+             'the later message must not be cleared by the earlier blip')
+    } finally {
+      window.prefs.statusMsgDurationMS = saved
+    }
+  })
+  await runAsyncTest('a blip still clears itself', async () => {
+    const saved = window.prefs.statusMsgDurationMS
+    window.prefs.statusMsgDurationMS = 10
+    try {
+      statusBlip('goes away')
+      await new Promise((r) => setTimeout(r, 50))
+      assert(!document.getElementById('status').textContent.includes('goes away'),
+             'the blip should clear its own message')
+    } finally {
+      window.prefs.statusMsgDurationMS = saved
+    }
+  })
+}
+
 finalize() // update summary with sync results so far
 // Every async runner must be followed by finalize() before __TESTS_COMPLETE__
 // is set, because finalize() is what writes window.__TEST_RESULTS__ — the
@@ -5114,6 +5538,7 @@ runCryptTests()
   .then(runSaveRegressionTests)
   .then(runVaultFingerprintTests)
   .then(runBreachTests)
+  .then(runStatusTests)
   .then(finalize)
   .catch((err) => {
     // A throw in an async runner itself (not an individual test — those are

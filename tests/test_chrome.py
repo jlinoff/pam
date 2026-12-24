@@ -922,6 +922,53 @@ def test_example_load_ignores_link_query_and_fragment():
     driver.quit()
 
 
+def test_missing_field_type_is_repaired_and_editable():
+    '''
+    E2E: fields with no type, or the type "undefined" written by older
+    versions, load as editable text (textarea when multi-line), are not
+    reported as coming from a newer version, and save with the repaired
+    type and their values unchanged.
+
+    Regression test for v2.5.4, which showed such fields as read-only with
+    the notice 'newer field types kept read-only: "undefined"'.
+    '''
+    vault = {'meta': {}, 'prefs': {}, 'records': [
+        {'title': 'Ancient', 'active': True, 'created': '2010-01-01T00:00:00.000Z',
+         'fields': [
+             {'name': 'account', 'value': '12345'},
+             {'name': 'pin', 'type': 'undefined', 'value': '9876'},
+             {'name': 'notes', 'type': 'undefined', 'value': 'line one\nline two'},
+             {'name': 'login', 'type': 'text', 'value': 'kept'},
+         ]}]}
+    driver = get_driver()
+    driver.get(URL)
+    time.sleep(1)
+    saved = _load_then_save(driver, vault)[0]
+    fields = {f['name']: f for f in saved['fields']}
+    assert fields['account'] == {'name': 'account', 'type': 'text', 'value': '12345'}
+    assert fields['pin'] == {'name': 'pin', 'type': 'text', 'value': '9876'}
+    assert fields['notes'] == {'name': 'notes', 'type': 'textarea',
+                               'value': 'line one\nline two'}
+    assert fields['login'] == {'name': 'login', 'type': 'text', 'value': 'kept'}
+
+    status_text = driver.find_element(By.ID, 'status').text
+    assert 'newer field types' not in status_text, status_text
+    assert 'repaired 3 fields' in status_text, f'no repair notice: {status_text!r}'
+
+    record = driver.find_elements(By.CLASS_NAME, 'accordion-button')[0]
+    scroll_and_click(driver, record)
+    time.sleep(0.5)
+    edit_button = next(b for b in driver.find_elements(
+        By.CSS_SELECTOR, 'button[title="edit this record"]') if b.is_displayed())
+    scroll_and_click(driver, edit_button)
+    time.sleep(1)
+    dlg = driver.find_element(By.ID, 'editRecordDlg')
+    editors = dlg.find_elements(By.CSS_SELECTOR, '.x-fld-value')
+    assert editors and not any(e.get_attribute('readonly') for e in editors), \
+        'repaired fields must be editable'
+    driver.quit()
+
+
 # Facebook's password in www/examples/example.txt. Instagram shares it
 # deliberately, so the example vault demonstrates the reuse report. If the
 # example data changes this value the reuse assertions below fail loudly

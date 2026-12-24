@@ -2,6 +2,9 @@ name: Build and Test PAM
 
 run-name: ${{ github.actor }} is building PAM
 
+permissions:
+  contents: read
+
 on:
   push:
     branches:
@@ -71,6 +74,7 @@ jobs:
         with:
           repository: jlinoff/pam
           path: './pam'
+          persist-credentials: false
       - name: make help
         run: |
           cd pam

@@ -106,7 +106,7 @@ export function menuLoadDlg() {
                     reader.addEventListener('load', (event2) => {
                         const text = event2.target.result
                         let type = file.type ? file.type : '???'
-                        statusBlip(`loaded ${text.length} bytes from: "${file.name}" "<code>${type}</code>".`)
+                        statusBlip(`loaded ${text.length} bytes from: "${file.name}" (${type}).`)
                     })
                     reader.readAsText(file)
                     reader.onload = (event3) => {
@@ -219,12 +219,17 @@ function loadUrl() {
     }
 }
 
+// The URL of a file in www/examples/, resolved against the page's own
+// address. new URL() drops the page's query string and #fragment; the old
+// code took everything up to the last '/' in window.location.href, so a
+// link with a '/' in its query or fragment loaded from the wrong place and
+// put text from the link into the status line (CodeQL js/xss, alert 16).
+export function exampleUrl(name) {
+    return new URL(`examples/${name}`, document.baseURI).href
+}
+
 function loadExampleRecords(event) {
-    // figure out the base url
-    let href = window.location.href
-    let lidx = href.lastIndexOf('/') + 1
-    let base = href.substring(0, lidx)
-    let url = base + 'examples/example.txt'
+    let url = exampleUrl('example.txt')
     if (confirm(`Do you really want to load the example from\n${url}?`) !== true) {
         return
     }
@@ -232,11 +237,7 @@ function loadExampleRecords(event) {
 }
 
 function loadExampleRecipe(event) {
-    // figure out the base url
-    let href = window.location.href
-    let lidx = href.lastIndexOf('/') + 1
-    let base = href.substring(0, lidx)
-    let url = base + 'examples/recipes.txt'
+    let url = exampleUrl('recipes.txt')
     if (confirm(`Do you really want to load the example from\n${url}?`) !== true) {
         return
     }
@@ -495,10 +496,11 @@ function applyLoadedContent(json) {
     // mkRecordEditField). Say so once, and leave the message up.
     let unknownTypesLine = ''
     if (unknownTypes.size > 0) {
-        let names = Array.from(unknownTypes, (t) => `"${escapeHtml(String(t))}"`).join(', ')
-        unknownTypesLine = `<br>This vault has ${names} fields from a newer version ` +
-                           'of PAM. They are kept unchanged but cannot be edited ' +
-                           'in this version.'
+        let names = Array.from(unknownTypes, (t) => `"${String(t)}"`).join(', ')
+        // The About text is HTML, so escape there; status() shows text.
+        unknownTypesLine = `<br>This vault has ${escapeHtml(names)} fields from a ` +
+                           'newer version of PAM. They are kept unchanged but ' +
+                           'cannot be edited in this version.'
         // Short enough to stay on one line in the footer; the About
         // dialogue has the full sentence.
         status(`newer field types kept read-only: ${names}`)

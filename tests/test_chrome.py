@@ -901,6 +901,27 @@ def test_markdown_toggle_on_note_field():
     driver.quit()
 
 
+def test_example_load_ignores_link_query_and_fragment():
+    '''
+    E2E: Load Example Records works from a link with '/' and markup in its
+    query and fragment, and nothing from the link reaches the page as HTML.
+
+    Regression test for CodeQL js/xss (alert 16): the example URL was built
+    from everything up to the last '/' in window.location.href, so such a
+    link loaded from the wrong place and the status line rendered the
+    link's text as HTML.
+    '''
+    driver = get_driver()
+    driver.get(URL + '?q=a/b/#<b id="injected">x</b>/')
+    time.sleep(1)
+    load_example_records(driver)
+    time.sleep(1)
+    assert not driver.find_elements(By.ID, 'injected'), 'link text was rendered as HTML'
+    titles = [b.text for b in driver.find_elements(By.CLASS_NAME, 'accordion-button')]
+    assert titles, 'the example records should load from the right place'
+    driver.quit()
+
+
 # Facebook's password in www/examples/example.txt. Instagram shares it
 # deliberately, so the example vault demonstrates the reuse report. If the
 # example data changes this value the reuse assertions below fail loudly

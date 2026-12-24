@@ -219,6 +219,26 @@ function loadUrl() {
     }
 }
 
+// The type to use for a field whose stored type is missing or damaged.
+//
+// Records created long ago, imported, or edited by hand can have fields
+// with no type. Earlier versions never checked: they put the missing type
+// into the page as the text "undefined" (or "null"), and the next save
+// wrote that string into the file. Such fields behaved as plain text, so
+// nobody noticed. v2.5.4 mistook them for field types from a newer
+// version and made them read-only.
+//
+// Returns the stored type unchanged when it is usable. Otherwise returns
+// 'textarea' if the value has line breaks (so editing cannot lose them)
+// and 'text' if not, which is how earlier versions displayed and edited
+// these fields. The repaired type is written back on the next save.
+export function repairLegacyFieldType(type, value) {
+    if (typeof type === 'string' && type !== '' && type !== 'undefined' && type !== 'null') {
+        return type
+    }
+    return String(value ?? '').includes('\n') ? 'textarea' : 'text'
+}
+
 // The URL of a file in www/examples/, resolved against the page's own
 // address. new URL() drops the page's query string and #fragment; the old
 // code took everything up to the last '/' in window.location.href, so a
@@ -376,6 +396,7 @@ function applyLoadedContent(json) {
 
     let warned = 0
     let unknownTypes = new Set()  // field types from a newer version of PAM
+    let repairedTypes = 0         // fields with a missing or damaged type
     let numActive = 0
     let numInactive = 0
     for (let i=0; i<json.records.length; i++) {
@@ -428,13 +449,16 @@ function applyLoadedContent(json) {
         // a single source of truth for the data.
         for (let j=0; j<row.fields.length; j++ ) {
             let field = row.fields[j]
-            if (!VALID_FIELD_TYPES.hasOwnProperty(field.type)) {
-                unknownTypes.add(field.type)
+            let type = repairLegacyFieldType(field.type, field.value)
+            if (type !== field.type) {
+                repairedTypes++
+            } else if (!VALID_FIELD_TYPES.hasOwnProperty(type)) {
+                unknownTypes.add(type)
             }
             // Keys this version does not manage (written by a newer version,
             // or by hand) are kept and written back unchanged on save.
             recordFields.push( setFieldUnknownKeys(
-                mkRecordField(field.name, field.type, field.value),
+                mkRecordField(field.name, type, field.value),
                 unknownKeysJSON(field, FIELD_KEYS)) )
         }
 
@@ -494,6 +518,15 @@ function applyLoadedContent(json) {
     // Fields of a type this version does not know are kept exactly as
     // loaded and saved back unchanged, but cannot be edited here (see
     // mkRecordEditField). Say so once, and leave the message up.
+    // Fields whose type was missing or damaged were repaired above. The
+    // repair reaches the file only when it is saved, so say so.
+    let repairedLine = ''
+    if (repairedTypes > 0) {
+        let fields = repairedTypes === 1 ? '1 field' : `${repairedTypes} fields`
+        repairedLine = `<br>Repaired ${fields} with a missing field type ` +
+                       '(now text or textarea). Save the file to keep the repair.'
+        status(`repaired ${fields} with a missing type; save to keep`)
+    }
     let unknownTypesLine = ''
     if (unknownTypes.size > 0) {
         let names = Array.from(unknownTypes, (t) => `"${String(t)}"`).join(', ')
@@ -507,7 +540,7 @@ function applyLoadedContent(json) {
     }
     setAboutFileInfo(
         `Loaded ${numActive} active and ${numInactive} inactive records ` +
-        `on ${now.toISOString()}.${lastUpdatedLine}${unknownTypesLine}`)
+        `on ${now.toISOString()}.${lastUpdatedLine}${repairedLine}${unknownTypesLine}`)
     searchRecords('.')
 }
 

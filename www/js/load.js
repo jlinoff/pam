@@ -219,12 +219,17 @@ function loadUrl() {
     }
 }
 
+// The URL of a file in www/examples/, resolved against the page's own
+// address. new URL() drops the page's query string and #fragment; the old
+// code took everything up to the last '/' in window.location.href, so a
+// link with a '/' in its query or fragment loaded from the wrong place and
+// put text from the link into the status line (CodeQL js/xss, alert 16).
+export function exampleUrl(name) {
+    return new URL(`examples/${name}`, document.baseURI).href
+}
+
 function loadExampleRecords(event) {
-    // figure out the base url
-    let href = window.location.href
-    let lidx = href.lastIndexOf('/') + 1
-    let base = href.substring(0, lidx)
-    let url = base + 'examples/example.txt'
+    let url = exampleUrl('example.txt')
     if (confirm(`Do you really want to load the example from\n${url}?`) !== true) {
         return
     }
@@ -232,11 +237,7 @@ function loadExampleRecords(event) {
 }
 
 function loadExampleRecipe(event) {
-    // figure out the base url
-    let href = window.location.href
-    let lidx = href.lastIndexOf('/') + 1
-    let base = href.substring(0, lidx)
-    let url = base + 'examples/recipes.txt'
+    let url = exampleUrl('recipes.txt')
     if (confirm(`Do you really want to load the example from\n${url}?`) !== true) {
         return
     }

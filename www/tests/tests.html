@@ -1262,7 +1262,7 @@ import { prefMemorablePasswordMaxWords } from '/js/prefs.js'
 import { mkRecordField, mkRecordEditField, enableBreachCheckButtons } from '/js/field.js'
 import { findRecord, findRecordAfter, deleteRecord, insertRecord, clearRecords, mkRecord } from '/js/record.js'
 import { convertInternalDataToJSON, menuSaveDlg } from '/js/save.js'
-import { isValidLoadUrl, formatTimeElapsed } from '/js/load.js'
+import { isValidLoadUrl, formatTimeElapsed, exampleUrl } from '/js/load.js'
 
 suite('SIMP-005 — prefMemorablePasswordMaxWords renders correctly')
 test('returns a non-null DOM element (not undefined)', () => {
@@ -2817,6 +2817,29 @@ test('the stored value is unaffected by the view', () => {
   const recs = withScratchAccordion((scratch) =>
     saveRecords(scratch, mkRecord('T', true, '2026-01-01T00:00:00.000Z', el)))
   assertEqual(recs[0].fields[0].value, raw)
+})
+
+
+// ---------------------------------------------------------------------------
+// v2.5.4 — example file URLs ignore the page's query and fragment
+// CodeQL js/xss (alert 16): the example URL was everything up to the last
+// '/' in window.location.href, so a link with '/' in its query or fragment
+// put text from the link into the URL, and from there into the status line.
+// ---------------------------------------------------------------------------
+suite('load.js — exampleUrl')
+test('resolves next to the page and ignores query and fragment', () => {
+  const original = window.location.href
+  try {
+    history.replaceState(null, '', window.location.pathname + '?q=a/<b>/#x/<img src=y>/')
+    const url = exampleUrl('example.txt')
+    assert(!url.includes('?') && !url.includes('#'), `query or fragment kept: ${url}`)
+    assert(!url.includes('<'), `text from the link kept: ${url}`)
+    const expected = new URL('examples/example.txt',
+                             window.location.origin + window.location.pathname).href
+    assertEqual(url, expected)
+  } finally {
+    history.replaceState(null, '', original)
+  }
 })
 
 

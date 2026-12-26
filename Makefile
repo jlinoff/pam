@@ -528,7 +528,9 @@ web: web-guard bs app-help app-version  ## create a web release in pam-www.tar (
 	cp -r www web/pam/www
 	rm -rf web/pam/www/.venv
 	find web -type f -name '*~' -delete
-	@cd web && tar Jcf ../pam-www.tar pam
+	find web -type d -exec chmod 755 {} +
+	find web -type f -exec chmod 644 {} +
+	@cd web && COPYFILE_DISABLE=1 tar Jcf ../pam-www.tar pam
 	@ls -l pam-www.tar
 
 .PHONY: web-min

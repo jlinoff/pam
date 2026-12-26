@@ -85,11 +85,37 @@ function suite(name) {
   _results.appendChild(h)
 }
 
+// Promises returned by async test() bodies. test() itself is synchronous, so
+// before v2.5.7 an async body was counted as passed the moment it returned a
+// promise, before any of its assertions ran: thirteen async tests, the CSP
+// checks among them, could never fail. They are now recorded here and settled
+// at the end of the async chain, before the final finalize().
+const _pendingAsync = []
+
 function test(name, fn) {
   const line = document.createElement('div')
   line.className = 'test-line'
   try {
-    fn()
+    const result = fn()
+    if (result && typeof result.then === 'function') {
+      line.textContent = '… ' + name
+      _results.appendChild(line)
+      _pendingAsync.push(result.then(
+        () => {
+          _passed++
+          line.classList.add('pass')
+          line.textContent = '✓ ' + name
+        },
+        (e) => {
+          _failed++
+          line.classList.add('fail')
+          line.textContent = '✗ ' + name
+          const pre = document.createElement('pre')
+          pre.textContent = (e && e.message) || String(e)
+          line.appendChild(pre)
+        }))
+      return
+    }
     _passed++
     line.classList.add('pass')
     line.textContent = '✓ ' + name
@@ -5593,6 +5619,7 @@ runCryptTests()
   .then(runVaultFingerprintTests)
   .then(runBreachTests)
   .then(runStatusTests)
+  .then(() => Promise.all(_pendingAsync))  // async test() bodies, see test()
   .then(finalize)
   .catch((err) => {
     // A throw in an async runner itself (not an individual test — those are

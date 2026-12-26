@@ -686,7 +686,7 @@ _Analysis: April 2026 (text-records row updated December 2026). Compared against
 | **Core password management** | | | |
 | Password storage & retrieval | Manual copy/paste — no browser integration so credentials must be copied to the clipboard and pasted into login forms | Automatic autofill via browser extension or native app | PAM loses — manual copy/paste for every login is significant friction |
 | Password generation | Yes — cryptic and memorable | Yes — cryptic only by default | PAM wins — memorable passwords are unique to PAM |
-| Multi-device sync | File-based — works naturally on iCloud/Dropbox for single users | Automatic cloud sync | PAM loses for teams; single-user sync via iCloud/Dropbox works naturally |
+| Multi-device sync | File-based — one file in iCloud/Dropbox opened on every device; works well when one person edits and others read (others can have saving turned off) | Automatic cloud sync with per-item merging | Tie for one editor; PAM loses when several people edit, because simultaneous saves can overwrite each other |
 | Mobile access | Mobile-friendly browser UI; PWA install available; no native app | Native iOS/Android app with Face ID | PAM loses — no native app, though PWA install is available |
 | **Security model** | | | |
 | Local-only operation | Local by default — no server traffic after page load unless you enable [Password Breach Check](#enable-password-breach-check), which sends a 20-bit hash prefix to one host | Cloud-dependent; requires trust in vendor | PAM wins for offline/air-gapped scenarios: the one optional exception is off by default and named in the policy |

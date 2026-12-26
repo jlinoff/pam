@@ -20,7 +20,7 @@
          no service worker, so with the feature disabled the application is
          still PERMITTED to reach that host — the preference controls whether
          it does, not whether it could. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.pwnedpasswords.com; form-action 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.pwnedpasswords.com; form-action 'self'">
     <!-- favicon -->
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
     <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png">
@@ -34,7 +34,10 @@
   </head>
   <body>
     <!-- js modules -->
-    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.11/dist/purify.min.js"></script>
+    <!-- DOMPurify 3.5.2, a pinned local copy (see www/js/purify.LICENSE). It
+         used to load from cdn.jsdelivr.net, which made a third party part of
+         every page load and allowed that host in script-src. -->
+    <script src="./js/purify.min.js"></script>
     <script src="./js/bootstrap.bundle.js"></script>
     <script type='module' charset='utf-8' src="./js/main.js"></script>
   </body>

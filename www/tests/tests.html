@@ -25,6 +25,7 @@
   <div id="x-summary" class="summary">Running...</div>
   <div id="x-results"></div>
 
+<script src="/js/purify.min.js"></script>
 <script type="module">
 
 // ---------------------------------------------------------------------------
@@ -1515,6 +1516,21 @@ test('connect-src permits the breach-check host', async () => {
   assert(allowed.indexOf('https://api.pwnedpasswords.com') > -1,
     'connect-src should permit the HIBP range API')
 })
+test('script-src permits only the page itself', async () => {
+  // v2.5.7: DOMPurify was loaded from cdn.jsdelivr.net, so script-src
+  // allowed that host — which serves arbitrary npm and GitHub content. It is
+  // now a pinned local copy. Adding a script host here should require
+  // deleting this assertion.
+  const policy = await cspPolicy()
+  const allowed = cspDirective(policy, 'script-src')
+  assertEqual(allowed.join(' '), "'self'", 'script-src must be exactly self')
+})
+test('index.html loads no script from another origin', async () => {
+  const html = await fetch('/index.html').then(r => r.text())
+  const external = Array.from(html.matchAll(/<script[^>]*\ssrc=["']([^"']+)["']/gi), (m) => m[1])
+    .filter((src) => /^(https?:)?\/\//i.test(src))
+  assertEqual(external.length, 0, `external scripts: ${external.join(', ')}`)
+})
 test('connect-src permits nothing beyond that one host', async () => {
   // The point of this test is not the change that was made but the ones that
   // might be made later. Widening connect-src is how a local-only application
@@ -2603,7 +2619,7 @@ test('deactivating and reactivating keeps the title intact', () => {
 // A record or field can carry keys written by a newer version or by hand.
 // Before v2.5.4 they were dropped on the first save.
 // ---------------------------------------------------------------------------
-import { unknownKeysJSON, restoreUnknownKeys } from '/js/utils.js'
+import { unknownKeysJSON, restoreUnknownKeys, sanitizeHtml } from '/js/utils.js'
 import { setRecordUnknownKeys, RECORD_KEYS } from '/js/record.js'
 import { setFieldUnknownKeys, FIELD_KEYS } from '/js/field.js'
 
@@ -2891,6 +2907,86 @@ test('a multi-line value becomes textarea so editing keeps its line breaks', () 
 })
 test('a missing value is handled', () => {
   assertEqual(repairLegacyFieldType(undefined, undefined), 'text')
+})
+
+
+// ---------------------------------------------------------------------------
+// v2.5.7 — html fields are sanitized with a local DOMPurify
+// ---------------------------------------------------------------------------
+suite('utils.js — sanitizeHtml (DOMPurify)')
+test('DOMPurify is loaded from the local copy', () => {
+  assert(typeof window.DOMPurify !== 'undefined' && window.DOMPurify.isSupported,
+         'window.DOMPurify should be available')
+  assertEqual(window.DOMPurify.version, '3.5.2')
+})
+test('scripts, event handlers and javascript: links are removed', () => {
+  const out = sanitizeHtml('<b>ok</b><img src=x onerror="alert(1)"><a href="javascript:alert(2)">x</a>' +
+                           '<script>alert(3)<\/script>')
+  const div = xmk('div').xInnerHTML(out)
+  assert(div.querySelector('b') !== null, 'ordinary formatting is kept')
+  assert(!out.includes('onerror'), 'event handlers removed')
+  assert(!out.includes('javascript:'), 'javascript: links removed')
+  assert(div.querySelector('script') === null, 'scripts removed')
+})
+test('forms and inputs are removed', () => {
+  const out = sanitizeHtml('<form action="https://evil.example"><input name="pw"><button>Go</button></form>text')
+  const div = xmk('div').xInnerHTML(out)
+  assert(div.querySelector('form, input, button') === null, 'no form controls')
+  assert(div.textContent.includes('text'), 'surrounding text kept')
+})
+test('without DOMPurify the value is shown as text', () => {
+  const saved = window.DOMPurify
+  try {
+    window.DOMPurify = undefined
+    assertEqual(sanitizeHtml('<b>x</b>'), '&lt;b&gt;x&lt;/b&gt;')
+  } finally {
+    window.DOMPurify = saved
+  }
+})
+
+suite('v2.5.7 — Custom About text from preferences')
+test('custom About HTML is sanitized but keeps formatting and classes', async () => {
+  const { mkAbout } = await import('/js/about.js')
+  const saved = window.prefs.customAboutInfo
+  try {
+    window.prefs.customAboutInfo = '<p class="text-primary">Family vault</p>' +
+      '<img src=x onerror="alert(1)"><form><input name="pw"></form>'
+    const info = mkAbout().querySelector('#x-about-info')
+    const p = info.querySelector('p.text-primary')
+    assert(p !== null && p.textContent === 'Family vault', 'formatting and class kept')
+    assert(!info.innerHTML.includes('onerror'), 'event handler removed')
+    assert(info.querySelector('form, input') === null, 'form controls removed')
+  } finally {
+    window.prefs.customAboutInfo = saved
+  }
+})
+
+suite('v2.5.7 — html field rendering')
+test('with HTML rendering on, an html field is sanitized', () => {
+  const saved = window.prefs.allowHtmlFieldRendering
+  try {
+    window.prefs.allowHtmlFieldRendering = true
+    const el = mkRecordField('notes', 'html', '<i>fine</i><img src=x onerror="alert(1)">')
+    const valueDiv = el.querySelector('.x-fld-value')
+    assert(valueDiv.querySelector('i') !== null, 'formatting rendered')
+    assert(!valueDiv.innerHTML.includes('onerror'), 'event handler removed')
+    assertEqual(valueDiv.getAttribute('data-fld-raw-value'),
+                '<i>fine</i><img src=x onerror="alert(1)">', 'stored value unchanged')
+  } finally {
+    window.prefs.allowHtmlFieldRendering = saved
+  }
+})
+test('with HTML rendering off, an html field is escaped text', () => {
+  const saved = window.prefs.allowHtmlFieldRendering
+  try {
+    window.prefs.allowHtmlFieldRendering = false
+    const el = mkRecordField('notes', 'html', '<i>x</i>')
+    const valueDiv = el.querySelector('.x-fld-value')
+    assert(valueDiv.querySelector('i') === null, 'no markup rendered')
+    assert(valueDiv.textContent.includes('<i>x</i>'), 'shown literally')
+  } finally {
+    window.prefs.allowHtmlFieldRendering = saved
+  }
 })
 
 

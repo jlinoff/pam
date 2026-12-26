@@ -969,6 +969,28 @@ def test_missing_field_type_is_repaired_and_editable():
     driver.quit()
 
 
+def test_page_loads_nothing_from_other_origins():
+    '''
+    E2E: loading PAM fetches nothing from any other origin, and DOMPurify is
+    available from the local copy.
+
+    Before v2.5.7, index.html loaded DOMPurify from cdn.jsdelivr.net, so every
+    uncached page load contacted a third party.
+    '''
+    driver = get_driver()
+    driver.get(URL)
+    time.sleep(2)
+    resources = driver.execute_script(
+        "return performance.getEntriesByType('resource').map(e => e.name)")
+    origin = driver.execute_script('return location.origin')
+    foreign = [r for r in resources if not r.startswith(origin)]
+    assert not foreign, f'requests to other origins: {foreign}'
+    assert driver.execute_script(
+        "return typeof DOMPurify !== 'undefined' && DOMPurify.isSupported"), \
+        'DOMPurify should be loaded from the local copy'
+    driver.quit()
+
+
 # Facebook's password in www/examples/example.txt. Instagram shares it
 # deliberately, so the example vault demonstrates the reuse report. If the
 # example data changes this value the reuse assertions below fail loudly

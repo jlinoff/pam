@@ -1,6 +1,6 @@
 // record fields
 import { xmk } from './lib.js'
-import { icon, isURL, mkDraggableRow, sortDictByKey, copyTextToClipboard, escapeHtml } from './utils.js'
+import { icon, isURL, mkDraggableRow, sortDictByKey, copyTextToClipboard, escapeHtml, sanitizeHtml } from './utils.js'
 import { findRecord } from './record.js'
 import { mkGeneratePasswordDlg } from './password.js'
 import { checkPassword, REJECT, UNDETERMINED } from './breach.js'
@@ -65,7 +65,9 @@ export function mkRecordField(name, type, value) {
         break
     case 'html':
         if (window.prefs.allowHtmlFieldRendering) {
-            fieldValue = rawValue // render as live HTML (SEC-001: only when explicitly enabled)
+            // Render as live HTML (SEC-001: only when explicitly enabled),
+            // sanitized by DOMPurify first.
+            fieldValue = sanitizeHtml(rawValue)
         } else {
             // Default: render as escaped plain text with </> badge (SEC-001)
             let escaped = escapeHtml(rawValue)

@@ -34,6 +34,7 @@ PAM supports an `html` field type that allows rich content (formatted notes, lin
 - HTML field rendering is **disabled by default**. Fields of type `html` render as escaped plain text with a `</>` badge.
 - The preference is on the **Administration** tab of Preferences, reachable only after unlocking preferences with the prefs password.
 - When HTML rendering is enabled, a persistent **⚠ HTML ON** warning badge is shown in the toolbar so users always know they are in a mode where HTML fields render live.
+- Since v2.5.7 the HTML is **sanitized with DOMPurify** before it is shown, on screen and in printed reports. Scripts, event-handler attributes, `javascript:` URLs and form controls (`form`, `input`, `button`, `select`, `textarea`) are removed; formatting, links and classes are kept. DOMPurify is a pinned local copy (`www/js/purify.min.js`). If it ever fails to load, html fields are shown as escaped text rather than unsanitized HTML. The same sanitizing applies to the Custom About message, which a loaded file's `prefs` block can also set.
 - The `Content-Security-Policy` in `www/index.html` blocks the usual script paths. `script-src` carries no `'unsafe-inline'`, so an injected `<img onerror=…>` or `javascript:` URL does not run, and markup inserted through `innerHTML` never executes `<script>` tags regardless. Exfiltration is constrained too: `img-src 'self' data:` blocks the classic beacon, `style-src 'self'` blocks CSS-based leaks, and `connect-src` permits only PAM's own origin and the HIBP range API.
 
 **The preference is not only reachable through the Preferences dialogue.** A loaded PAM file carries a `prefs` block, and PAM applies it. A file can therefore switch HTML rendering on by itself. The ⚠ HTML ON badge appears when it does, but it reports the new state rather than asking first. See *Residual risk* below.
@@ -45,11 +46,11 @@ PAM supports an `html` field type that allows rich content (formatted notes, lin
 
 **Residual risk.** Three items, in decreasing order of concern:
 
-1. **Content injection, not script execution.** Injected markup still renders. It can present convincing interface elements — a plausible "confirm your master password" prompt, for example — inside a page the user already trusts. The CSP does not prevent this, because nothing about it requires script.
+1. **Content injection, not script execution.** Sanitized markup still renders. Since v2.5.7 DOMPurify removes form controls, so an injected "confirm your master password" form is no longer possible, but formatted text and links remain: a convincing message telling the user to visit a lookalike site, for example, inside a page the user already trusts. Neither the CSP nor sanitizing prevents that, because nothing about it requires script or forms.
 2. **Form submission is constrained as of v2.5.0.** `form-action 'self'` is now in the policy. It was previously absent, and unlike most directives `form-action` does **not** fall back to `default-src` — so a form in injected markup could submit to any origin. That was the one exfiltration channel the rest of the policy left open. A unit test now asserts the directive is present, because its absence is otherwise completely silent.
 3. **A distributed file carries its own setting.** A PAM file shipped with HTML rendering already enabled in its `prefs` block turns it on for whoever loads it. The mitigations above protect against *foreign* malicious files; they do not protect against a trusted file that has been tampered with, nor against a user loading a file whose provenance they have not checked.
 
-**Note on the CSP.** It is a strong mitigation and not a guarantee. `script-src` allows `https://cdn.jsdelivr.net` for the Bootstrap bundle, and that host serves arbitrary npm and GitHub content; the allowance is safe here only because markup inserted via `innerHTML` cannot execute script tags at all. Do not treat the CSP as licence to relax the default.
+**Note on the CSP.** It is a strong mitigation and not a guarantee. Since v2.5.7 `script-src` is `'self'` only. Before that it also allowed `https://cdn.jsdelivr.net`, a host that serves arbitrary npm and GitHub content, because DOMPurify was loaded from it (an earlier version of this note wrongly said the allowance was for the Bootstrap bundle, which has always been local). Do not treat the CSP as licence to relax the default.
 
 ---
 
@@ -120,13 +121,15 @@ PAM sets a `Content-Security-Policy` meta tag in `index.html`:
 
 ```
 default-src 'self';
-script-src 'self' https://cdn.jsdelivr.net;
+script-src 'self';
 style-src 'self';
 img-src 'self' data:;
-font-src 'self'
+font-src 'self';
+connect-src 'self' https://api.pwnedpasswords.com;
+form-action 'self'
 ```
 
-This prevents loading of scripts, styles, and resources from untrusted origins. The `cdn.jsdelivr.net` exception covers the DOMPurify library used for HTML sanitization.
+This prevents loading of scripts, styles, and resources from untrusted origins. Since v2.5.7 there is no exception in `script-src`: DOMPurify, previously loaded from `cdn.jsdelivr.net`, is a pinned local copy. The only external host the page may contact is the Have I Been Pwned range API, and only for the optional breach check. Unit tests assert `script-src`, `connect-src` and `form-action` exactly.
 
 ---
 

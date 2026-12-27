@@ -47,6 +47,30 @@ export function escapeHtml(text) {
 }
 
 /**
+ * Sanitize HTML for display with DOMPurify.
+ * <p>
+ * Used for html fields when Allow HTML Field Rendering is on (SEC-001).
+ * DOMPurify removes scripts, event-handler attributes, javascript: URLs
+ * and similar; the CSP blocks those too, so this is defence in depth, and
+ * it also removes forms, which are the main content-injection risk.
+ * <p>
+ * DOMPurify is loaded by index.html from a pinned local copy
+ * (www/js/purify.min.js). If it is ever missing, the value is shown as
+ * escaped text rather than as unsanitized HTML: failing closed.
+ * @param {string} html Untrusted HTML.
+ * @returns {string} HTML that is safe to insert with innerHTML.
+ */
+export function sanitizeHtml(html) {
+    if (typeof window.DOMPurify === 'undefined' || !window.DOMPurify.sanitize) {
+        clog('DOMPurify is not loaded: showing HTML as text')
+        return escapeHtml(html)
+    }
+    return window.DOMPurify.sanitize(String(html), {
+        FORBID_TAGS: ['form', 'input', 'button', 'select', 'textarea', 'style'],
+    })
+}
+
+/**
  * The keys of obj that this version of PAM does not manage.
  * <p>
  * Records and fields can carry keys written by a newer version (or by

@@ -160,6 +160,7 @@ the on-line help is generated.
       * [Decrypt a PAM v2 file](#decrypt-a-pam-v2-file)
       * [Encrypt a file to PAM v2 format](#encrypt-a-file-to-pam-v2-format)
   * [Developer Notes](#developer-notes)
+    * [Third-Party Code](#third-party-code)
     * [License](#license)
     * [Build PAM](#build-pam)
     * [Create Favicon](#create-favicon)
@@ -1397,7 +1398,10 @@ bootstrap formatting classes.
 Custom messages are defined in the "Custom About" field in the
 [Preferences](#preferences)
 as shown below. You can used plain HTML or bootstrap 5 classes (as
-shown in this example).
+shown in this example). Because a shared file carries its own
+preferences, the custom message is sanitized with
+[DOMPurify](#third-party-code) before it is shown, as html fields are:
+formatting and classes are kept, scripts and form controls are removed.
 
 <img src="www/help/pam-about-custom-pref.png" width="700" alt="the Custom About preference field">
 
@@ -2368,9 +2372,17 @@ Its use is described in the [About](#about) section.
 #### Allow HTML Field Rendering
 
 WARNING (SEC-001): Only enable for trusted files you authored
-yourself. When enabled, html field values render as live HTML, which
-is an XSS risk if you load files from untrusted sources. A ⚠ HTML ON
-warning badge will appear in the toolbar while this is active.
+yourself. When enabled, html field values render as HTML, which is a
+risk if you load files from untrusted sources. A ⚠ HTML ON warning
+badge will appear in the toolbar while this is active.
+
+Since v2.5.7 the HTML is sanitized with [DOMPurify](#third-party-code)
+before it is shown, on screen and in printed reports: scripts,
+event-handler attributes such as `onerror=`, `javascript:` links, and
+form controls are removed, while ordinary formatting, links and
+bootstrap classes are kept. The stored value is not changed. That
+reduces the risk but does not remove it: sanitized HTML can still show
+misleading text or links, which is why rendering stays off by default.
 
 #### Show Password Reuse Warning
 
@@ -2622,7 +2634,7 @@ own code:
 
 ```
 default-src 'self';
-script-src  'self' https://cdn.jsdelivr.net;
+script-src  'self';
 style-src   'self';
 img-src     'self' data:;
 font-src    'self';
@@ -2653,6 +2665,16 @@ intersection — every policy present must permit a request — so a second one
 could only ever tighten the first. Both rules exist so that injected script
 cannot widen a page's policy; the consequence is that PAM cannot narrow it
 either. See [Enable Password Breach Check](#enable-password-breach-check).
+
+`script-src` permits only the page itself. Every script PAM runs, including
+Bootstrap and the DOMPurify sanitizer, is served from the same place as
+`index.html`. Before v2.5.7 DOMPurify was loaded from `cdn.jsdelivr.net`, which
+made a third party part of every uncached page load and allowed that host, which
+serves arbitrary npm and GitHub content, to supply script. It is now a pinned
+local copy (see [Third-Party Code](#third-party-code)). The unit tests assert
+that `script-src` is exactly `'self'` and that `index.html` loads no script from
+another origin, and an end-to-end test checks that loading PAM fetches nothing
+from any other origin.
 
 The unit tests assert the exact contents of `connect-src`, so adding a host
 requires deliberately changing a test that says why not. That is the point:
@@ -3246,6 +3268,25 @@ Not only that but I wrote my own little, lightweight javascript
 library to provide a limited functional interface to make coding HTML
 DOM constructs easier. See the
 [www/js/lib.js](www/js/lib.js) source code module.
+
+### Third-Party Code
+
+_PAM_ runs two pieces of third-party code in the browser, both served
+from the same place as `index.html`; nothing is loaded from any other
+site.
+
+| Library | Version | Used for | How it is included | License |
+| ------- | ------- | -------- | ------------------ | ------- |
+| [Bootstrap](https://getbootstrap.com/) | see the table at the top | layout, styling, dialogues | downloaded when building (`make bs`) and shipped in the release | MIT |
+| [DOMPurify](https://github.com/cure53/DOMPurify) by Cure53 | 3.5.2 | sanitizing html fields and the Custom About message | pinned copy committed as `www/js/purify.min.js`, unmodified from the npm package | Apache 2.0 or MPL 2.0 (`www/js/purify.LICENSE`, `www/js/purify.LICENSE-MPL`) |
+
+**Vendor-dependency risk.** Both copies are pinned, so they keep working
+indefinitely even if the projects stop. Updating DOMPurify is a
+deliberate change: replace the file from the npm package, check its
+version header, and run `make test`, whose unit tests check the version
+and the sanitizing behavior. Removing it entirely would mean showing
+HTML as plain text, which `sanitizeHtml()` in `utils.js` already does
+if the library is missing.
 
 ### License
 _PAM_ is free and open-source (FOSS) software that licensed under the
